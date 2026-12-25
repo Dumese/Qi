@@ -1,0 +1,281 @@
+package com.dumese.qi.core.database.dao
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Transaction
+import androidx.room.Update
+import com.dumese.qi.core.database.SearchEngineEntity
+import com.dumese.qi.core.database.entity.BookmarkEntity
+import com.dumese.qi.core.database.entity.DownloadChunkEntity
+import com.dumese.qi.core.database.entity.DownloadTaskEntity
+import com.dumese.qi.core.database.entity.FilterListEntity
+import com.dumese.qi.core.database.entity.HistoryEntity
+import com.dumese.qi.core.database.entity.LocationProfileEntity
+import com.dumese.qi.core.database.entity.ProxyNodeEntity
+import com.dumese.qi.core.database.entity.ProxySubscriptionEntity
+import com.dumese.qi.core.database.entity.SiteSettingEntity
+import com.dumese.qi.core.database.entity.TabEntity
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface TabDao {
+    @Query("SELECT * FROM tabs ORDER BY position ASC")
+    suspend fun getAll(): List<TabEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(tabs: List<TabEntity>)
+
+    @Query("DELETE FROM tabs")
+    suspend fun deleteAll()
+
+    @Transaction
+    suspend fun replaceAll(tabs: List<TabEntity>) {
+        deleteAll()
+        if (tabs.isNotEmpty()) {
+            insertAll(tabs)
+        }
+    }
+}
+
+@Dao
+interface BookmarkDao {
+    @Query("SELECT * FROM bookmarks WHERE (:parentId IS NULL AND parentId IS NULL) OR parentId = :parentId ORDER BY isFolder DESC, position ASC, createdAt DESC")
+    fun observeByParent(parentId: Long?): Flow<List<BookmarkEntity>>
+
+    @Query("SELECT * FROM bookmarks ORDER BY isFolder DESC, position ASC, createdAt DESC")
+    fun observeAll(): Flow<List<BookmarkEntity>>
+
+    @Query("SELECT * FROM bookmarks WHERE isFolder = 1 ORDER BY title ASC")
+    fun observeFolders(): Flow<List<BookmarkEntity>>
+
+    @Query("SELECT * FROM bookmarks WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): BookmarkEntity?
+
+    @Query("SELECT EXISTS(SELECT 1 FROM bookmarks WHERE isFolder = 0 AND url = :url)")
+    fun observeIsBookmarked(url: String): Flow<Boolean>
+
+    @Query("SELECT * FROM bookmarks WHERE isFolder = 0 AND url = :url LIMIT 1")
+    suspend fun findByUrl(url: String): BookmarkEntity?
+
+    @Query("SELECT * FROM bookmarks WHERE isFolder = 0 AND (title LIKE '%' || :query || '%' OR url LIKE '%' || :query || '%') ORDER BY createdAt DESC LIMIT :limit")
+    suspend fun search(query: String, limit: Int = 20): List<BookmarkEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(entity: BookmarkEntity): Long
+
+    @Update
+    suspend fun update(entity: BookmarkEntity)
+
+    @Query("DELETE FROM bookmarks WHERE id = :id OR parentId = :id")
+    suspend fun deleteByIdOrChildren(id: Long)
+
+    @Query("DELETE FROM bookmarks WHERE isFolder = 0 AND url = :url")
+    suspend fun deleteByUrl(url: String)
+}
+
+@Dao
+interface HistoryDao {
+    @Query("SELECT * FROM history ORDER BY lastVisitAt DESC LIMIT :limit")
+    fun observeRecent(limit: Int = 500): Flow<List<HistoryEntity>>
+
+    @Query("SELECT * FROM history WHERE title LIKE '%' || :query || '%' OR url LIKE '%' || :query || '%' ORDER BY visitCount DESC, lastVisitAt DESC LIMIT :limit")
+    suspend fun search(query: String, limit: Int = 20): List<HistoryEntity>
+
+    @Query(
+        """
+        SELECT h.* FROM history h
+        JOIN history_fts f ON h.id = f.rowid
+        WHERE history_fts MATCH :ftsQuery
+        ORDER BY h.visitCount DESC, h.lastVisitAt DESC
+        LIMIT :limit
+        """,
+    )
+    suspend fun searchFts(ftsQuery: String, limit: Int = 20): List<HistoryEntity>
+
+    @Query("SELECT * FROM history WHERE url = :url LIMIT 1")
+    suspend fun findByUrl(url: String): HistoryEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(entity: HistoryEntity): Long
+
+    @Update
+    suspend fun update(entity: HistoryEntity)
+
+    @Query("DELETE FROM history WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM history WHERE lastVisitAt >= :sinceTimestamp")
+    suspend fun deleteSince(sinceTimestamp: Long)
+
+    @Query("DELETE FROM history")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface DownloadDao {
+    @Query("SELECT * FROM download_tasks ORDER BY createdAt DESC")
+    fun observeAllTasks(): Flow<List<DownloadTaskEntity>>
+
+    @Query("SELECT * FROM download_tasks WHERE id = :id LIMIT 1")
+    suspend fun getTask(id: Long): DownloadTaskEntity?
+
+    @Query("SELECT * FROM download_tasks WHERE status = 'Queued' ORDER BY createdAt ASC")
+    suspend fun getQueuedTasks(): List<DownloadTaskEntity>
+
+    @Query("SELECT * FROM download_tasks WHERE status = 'Running'")
+    suspend fun getRunningTasks(): List<DownloadTaskEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTask(task: DownloadTaskEntity): Long
+
+    @Update
+    suspend fun updateTask(task: DownloadTaskEntity)
+
+    @Query("UPDATE download_tasks SET status = :status, error = :error WHERE id = :id")
+    suspend fun updateStatus(id: Long, status: String, error: String? = null)
+
+    @Query("UPDATE download_tasks SET status = 'Queued' WHERE status = 'Running'")
+    suspend fun resetRunningToQueued()
+
+    @Query("UPDATE download_tasks SET downloadedBytes = :downloadedBytes WHERE id = :id")
+    suspend fun updateDownloadedBytes(id: Long, downloadedBytes: Long)
+
+    @Query("DELETE FROM download_tasks WHERE id = :id")
+    suspend fun deleteTask(id: Long)
+
+    @Query("SELECT * FROM download_chunks WHERE taskId = :taskId ORDER BY chunkIndex ASC")
+    suspend fun getChunks(taskId: Long): List<DownloadChunkEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertChunks(chunks: List<DownloadChunkEntity>)
+
+    @Query("UPDATE download_chunks SET downloaded = :downloaded WHERE taskId = :taskId AND chunkIndex = :chunkIndex")
+    suspend fun updateChunkProgress(taskId: Long, chunkIndex: Int, downloaded: Long)
+
+    @Query("DELETE FROM download_chunks WHERE taskId = :taskId")
+    suspend fun deleteChunks(taskId: Long)
+
+    @Transaction
+    suspend fun replaceChunks(taskId: Long, chunks: List<DownloadChunkEntity>) {
+        deleteChunks(taskId)
+        if (chunks.isNotEmpty()) {
+            insertChunks(chunks)
+        }
+    }
+}
+
+@Dao
+interface SiteSettingDao {
+    @Query("SELECT * FROM site_settings ORDER BY host ASC")
+    fun observeAll(): Flow<List<SiteSettingEntity>>
+
+    @Query("SELECT * FROM site_settings")
+    suspend fun getAll(): List<SiteSettingEntity>
+
+    @Query("SELECT * FROM site_settings WHERE host = :host LIMIT 1")
+    suspend fun get(host: String): SiteSettingEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: SiteSettingEntity)
+
+    @Query("DELETE FROM site_settings WHERE host = :host")
+    suspend fun delete(host: String)
+}
+
+@Dao
+interface FilterListDao {
+    @Query("SELECT * FROM filter_lists ORDER BY builtIn DESC, id ASC")
+    fun observeAll(): Flow<List<FilterListEntity>>
+
+    @Query("SELECT * FROM filter_lists")
+    suspend fun getAll(): List<FilterListEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(entity: FilterListEntity): Long
+
+    @Update
+    suspend fun update(entity: FilterListEntity)
+
+    @Query("DELETE FROM filter_lists WHERE id = :id")
+    suspend fun delete(id: Long)
+}
+
+@Dao
+interface ProxyDao {
+    @Query("SELECT * FROM proxy_subscriptions ORDER BY id ASC")
+    fun observeSubscriptions(): Flow<List<ProxySubscriptionEntity>>
+
+    @Query("SELECT * FROM proxy_subscriptions")
+    suspend fun getSubscriptions(): List<ProxySubscriptionEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSubscription(entity: ProxySubscriptionEntity): Long
+
+    @Update
+    suspend fun updateSubscription(entity: ProxySubscriptionEntity)
+
+    @Query("DELETE FROM proxy_subscriptions WHERE id = :id")
+    suspend fun deleteSubscription(id: Long)
+
+    @Query("SELECT * FROM proxy_nodes ORDER BY position ASC, id ASC")
+    fun observeNodes(): Flow<List<ProxyNodeEntity>>
+
+    @Query("SELECT * FROM proxy_nodes ORDER BY position ASC, id ASC")
+    suspend fun getNodes(): List<ProxyNodeEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertNode(entity: ProxyNodeEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertNodes(entities: List<ProxyNodeEntity>)
+
+    @Update
+    suspend fun updateNode(entity: ProxyNodeEntity)
+
+    @Query("UPDATE proxy_nodes SET latencyMs = :latencyMs WHERE id = :id")
+    suspend fun updateLatency(id: Long, latencyMs: Int?)
+
+    @Query("DELETE FROM proxy_nodes WHERE id = :id")
+    suspend fun deleteNode(id: Long)
+
+    @Query("DELETE FROM proxy_nodes WHERE subscriptionId = :subscriptionId")
+    suspend fun deleteNodesBySubscription(subscriptionId: Long)
+}
+
+@Dao
+interface LocationProfileDao {
+    @Query("SELECT * FROM location_profiles ORDER BY id ASC")
+    fun observeAll(): Flow<List<LocationProfileEntity>>
+
+    @Query("SELECT * FROM location_profiles")
+    suspend fun getAll(): List<LocationProfileEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(entity: LocationProfileEntity): Long
+
+    @Update
+    suspend fun update(entity: LocationProfileEntity)
+
+    @Query("DELETE FROM location_profiles WHERE id = :id")
+    suspend fun delete(id: Long)
+}
+
+@Dao
+interface SearchEngineDao {
+    @Query("SELECT * FROM search_engines ORDER BY id ASC")
+    fun observeAll(): Flow<List<SearchEngineEntity>>
+
+    @Query("SELECT * FROM search_engines ORDER BY id ASC")
+    suspend fun getAll(): List<SearchEngineEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(entity: SearchEngineEntity): Long
+
+    @Update
+    suspend fun update(entity: SearchEngineEntity)
+
+    @Query("DELETE FROM search_engines WHERE id = :id")
+    suspend fun delete(id: Long)
+}

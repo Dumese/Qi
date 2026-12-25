@@ -1,0 +1,10 @@
+<resources>
+    <string name="download_notif_channel_name">Downloads</string>
+    <string name="download_notif_completed_channel_name">Completed downloads</string>
+    <string name="download_notif_title">Qi Downloads</string>
+    <string name="download_notif_active_count">%1$d active</string>
+    <string name="download_notif_pause">Pause</string>
+    <string name="download_notif_cancel">Cancel</string>
+    <string name="download_notif_pause_all">Pause all</string>
+    <string name="download_notif_completed_title">Download completed</string>
+</resources>

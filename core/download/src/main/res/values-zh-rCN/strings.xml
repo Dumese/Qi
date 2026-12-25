@@ -1,0 +1,10 @@
+<resources>
+    <string name="download_notif_channel_name">下载进度</string>
+    <string name="download_notif_completed_channel_name">下载完成</string>
+    <string name="download_notif_title">Qi 下载</string>
+    <string name="download_notif_active_count">%1$d 个任务进行中</string>
+    <string name="download_notif_pause">暂停</string>
+    <string name="download_notif_cancel">取消</string>
+    <string name="download_notif_pause_all">全部暂停</string>
+    <string name="download_notif_completed_title">下载已完成</string>
+</resources>
