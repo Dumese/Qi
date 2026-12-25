@@ -1,0 +1,19 @@
+<resources>
+    <string name="sniffer_title">嗅探資源（%1$d）</string>
+    <string name="sniffer_back">返回</string>
+    <string name="sniffer_cancel">取消</string>
+    <string name="sniffer_filter_all">全部</string>
+    <string name="sniffer_filter_video">影片 %1$d</string>
+    <string name="sniffer_filter_audio">音訊 %1$d</string>
+    <string name="sniffer_filter_image">圖片 %1$d</string>
+    <string name="sniffer_filter_m3u8">M3U8 %1$d</string>
+    <string name="sniffer_empty">目前頁面未偵測到媒體資源</string>
+    <string name="sniffer_preview">預覽</string>
+    <string name="sniffer_download">下載</string>
+    <string name="sniffer_copy">複製連結</string>
+    <string name="sniffer_copied">已複製連結</string>
+    <string name="sniffer_protected">受保護</string>
+    <string name="sniffer_download_started">已加入下載佇列</string>
+    <string name="sniffer_download_threads">下載執行緒數：%1$d</string>
+    <string name="sniffer_via_proxy">透過內建代理下載</string>
+</resources>

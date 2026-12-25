@@ -1,0 +1,15 @@
+<resources>
+    <string name="tabs_normal_count">Tabs %1$d</string>
+    <string name="tabs_incognito_count">Incognito %1$d</string>
+    <string name="tabs_close_all">Close all</string>
+    <string name="tabs_new_tab">New tab</string>
+    <string name="tabs_incognito_new_tab">Incognito tab</string>
+    <string name="tabs_done">Done</string>
+    <string name="tabs_close">Close tab</string>
+    <string name="tabs_closed">Tab closed</string>
+    <string name="tabs_undo">Undo</string>
+    <string name="tabs_empty">No open tabs</string>
+    <string name="tabs_no_incognito">No incognito tabs</string>
+    <string name="tabs_incognito_hint">Incognito tabs do not save browsing history, cookies, or site data.</string>
+    <string name="tabs_incognito_limited_hint">This WebView does not support isolated profiles; data will be cleared when all incognito tabs close.</string>
+</resources>

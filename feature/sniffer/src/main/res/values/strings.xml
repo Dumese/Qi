@@ -1,0 +1,19 @@
+<resources>
+    <string name="sniffer_title">Resources (%1$d)</string>
+    <string name="sniffer_back">Back</string>
+    <string name="sniffer_cancel">Cancel</string>
+    <string name="sniffer_filter_all">All</string>
+    <string name="sniffer_filter_video">Video %1$d</string>
+    <string name="sniffer_filter_audio">Audio %1$d</string>
+    <string name="sniffer_filter_image">Image %1$d</string>
+    <string name="sniffer_filter_m3u8">M3U8 %1$d</string>
+    <string name="sniffer_empty">No media resources detected on this page</string>
+    <string name="sniffer_preview">Preview</string>
+    <string name="sniffer_download">Download</string>
+    <string name="sniffer_copy">Copy link</string>
+    <string name="sniffer_copied">Link copied</string>
+    <string name="sniffer_protected">Protected</string>
+    <string name="sniffer_download_started">Download queued</string>
+    <string name="sniffer_download_threads">Threads: %1$d</string>
+    <string name="sniffer_via_proxy">Via built-in proxy</string>
+</resources>

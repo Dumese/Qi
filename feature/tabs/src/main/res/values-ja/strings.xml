@@ -1,0 +1,15 @@
+<resources>
+    <string name="tabs_normal_count">タブ %1$d</string>
+    <string name="tabs_incognito_count">シークレット %1$d</string>
+    <string name="tabs_close_all">すべて閉じる</string>
+    <string name="tabs_new_tab">新しいタブ</string>
+    <string name="tabs_incognito_new_tab">シークレットタブ</string>
+    <string name="tabs_done">完了</string>
+    <string name="tabs_close">タブを閉じる</string>
+    <string name="tabs_closed">タブを閉じました</string>
+    <string name="tabs_undo">元に戻す</string>
+    <string name="tabs_empty">開いているタブはありません</string>
+    <string name="tabs_no_incognito">シークレットタブはありません</string>
+    <string name="tabs_incognito_hint">シークレットモードでは閲覧履歴、Cookie、サイトデータは保存されません。</string>
+    <string name="tabs_incognito_limited_hint">この WebView はマルチプロファイル非対応のため、全シークレットタブを閉じるとサイトデータが消去されます。</string>
+</resources>

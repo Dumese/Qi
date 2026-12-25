@@ -1,0 +1,25 @@
+<resources>
+    <string name="proxy_title">プロキシ</string>
+    <string name="proxy_back">戻る</string>
+    <string name="proxy_add">追加</string>
+    <string name="proxy_add_subscription">サブスクリプション追加</string>
+    <string name="proxy_import_clipboard">クリップボードからインポート</string>
+    <string name="proxy_imported_count">%1$d 件のノードを取り込みました</string>
+    <string name="proxy_sub_name">名前</string>
+    <string name="proxy_sub_url">サブスクリプション URL</string>
+    <string name="proxy_save">保存</string>
+    <string name="proxy_cancel">キャンセル</string>
+    <string name="proxy_status_on">プロキシ稼働中</string>
+    <string name="proxy_status_off">プロキシ停止</string>
+    <string name="proxy_status_error">プロキシエラー</string>
+    <string name="proxy_mode_rule">ルール</string>
+    <string name="proxy_mode_global">グローバル</string>
+    <string name="proxy_mode_direct">直接</string>
+    <string name="proxy_test_all">全ノード計測</string>
+    <string name="proxy_auto_select">自動選択</string>
+    <string name="proxy_empty_nodes">ノードがありません。リンクまたは購読を追加してください。</string>
+    <string name="proxy_timeout">タイムアウト</string>
+    <string name="proxy_sub_interval_hours">更新間隔（時間）</string>
+    <string name="proxy_sub_via_proxy">プロキシ経由で更新</string>
+    <string name="proxy_manual_node">手動でノードを追加</string>
+</resources>

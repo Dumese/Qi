@@ -1,0 +1,443 @@
+package com.dumese.qi.feature.browser
+
+import android.app.Activity
+import android.webkit.WebView
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.dumese.qi.core.adblock.AdBlockEngine
+import com.dumese.qi.core.browser.BackHistoryItem
+import com.dumese.qi.core.browser.BrowserRequest
+import com.dumese.qi.core.browser.CustomViewState
+import com.dumese.qi.core.browser.TabManager
+import com.dumese.qi.core.browser.TabState
+import com.dumese.qi.core.common.url.UrlResolver
+import com.dumese.qi.core.data.repository.BookmarkRepository
+import com.dumese.qi.core.data.repository.HistoryRepository
+import com.dumese.qi.core.data.repository.SearchEngineRepository
+import com.dumese.qi.core.data.repository.SiteSettingRepository
+import com.dumese.qi.core.data.repository.UserSettingsRepository
+import com.dumese.qi.core.download.DownloadManager
+import com.dumese.qi.core.model.AddressSuggestion
+import com.dumese.qi.core.model.ClearDataType
+import com.dumese.qi.core.model.ClearTimeRange
+import com.dumese.qi.core.model.NewDownloadRequest
+import com.dumese.qi.core.model.ProxyMode
+import com.dumese.qi.core.model.ProxyRuntimeState
+import com.dumese.qi.core.model.SearchEngine
+import com.dumese.qi.core.model.SiteSetting
+import com.dumese.qi.core.model.WebDarkMode
+import com.dumese.qi.core.proxy.ProxyController
+import com.dumese.qi.core.proxy.ProxyStatus
+import com.dumese.qi.core.sniffer.ResourceSniffer
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+data class BrowserUiState(
+    val tab: TabState = TabState(),
+    val customView: CustomViewState? = null,
+    val normalTabCount: Int = 1,
+    val incognitoTabCount: Int = 0,
+    val sniffedCount: Int = 0,
+    val toolbarAutoHide: Boolean = true,
+    val incognitoSecureFlag: Boolean = true,
+    val downloadThreads: Int = 4,
+    val isBookmarked: Boolean = false,
+    val isSiteAdBlockEnabled: Boolean = true,
+    val webDarkMode: WebDarkMode = WebDarkMode.FollowApp,
+    val proxyStatus: ProxyStatus = ProxyStatus(),
+    val searchEngines: List<SearchEngine> = SearchEngine.BuiltIn,
+    val defaultSearchEngine: SearchEngine = SearchEngine.defaultForLocale(),
+    val overrideSearchEngine: SearchEngine? = null,
+    val isAddressBarEditing: Boolean = false,
+    val isMenuVisible: Boolean = false,
+    val suggestions: List<AddressSuggestion> = emptyList(),
+) {
+    val activeSearchEngine: SearchEngine get() = overrideSearchEngine ?: defaultSearchEngine
+    val displayedTabCount: Int get() = if (tab.isIncognito) incognitoTabCount.coerceAtLeast(1) else normalTabCount.coerceAtLeast(1)
+    val isProxyRunning: Boolean get() = proxyStatus.runtimeState == ProxyRuntimeState.Running && proxyStatus.mode != ProxyMode.Direct
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@HiltViewModel
+class BrowserViewModel @Inject constructor(
+    private val tabManager: TabManager,
+    private val userSettingsRepository: UserSettingsRepository,
+    private val bookmarkRepository: BookmarkRepository,
+    private val historyRepository: HistoryRepository,
+    private val siteSettingRepository: SiteSettingRepository,
+    private val searchEngineRepository: SearchEngineRepository,
+    private val adBlockEngine: AdBlockEngine,
+    private val proxyController: ProxyController,
+    private val downloadManager: DownloadManager,
+    private val resourceSniffer: ResourceSniffer,
+) : ViewModel() {
+
+    private val isAddressBarEditing = MutableStateFlow(false)
+    private val isMenuVisible = MutableStateFlow(false)
+    private val overrideSearchEngine = MutableStateFlow<SearchEngine?>(null)
+    private val suggestions = MutableStateFlow<List<AddressSuggestion>>(emptyList())
+    private var suggestionJob: Job? = null
+
+    val requests: SharedFlow<BrowserRequest> = tabManager.requests
+
+    private val isBookmarkedFlow = tabManager.activeTabState.flatMapLatest { tab ->
+        if (tab.url.isBlank()) flowOf(false)
+        else bookmarkRepository.observeIsBookmarked(tab.url)
+    }
+
+    private val sniffedCountFlow = tabManager.activeTabId.flatMapLatest { tabId ->
+        resourceSniffer.observeResources(tabId)
+    }
+
+    val uiState: StateFlow<BrowserUiState> = combine(
+        combine(
+            tabManager.activeTabState,
+            tabManager.customViewState,
+            tabManager.tabCount,
+            tabManager.incognitoTabCount,
+            sniffedCountFlow,
+        ) { tab, customView, normalCount, incognitoCount, sniffed ->
+            TabTuple(tab, customView, normalCount, incognitoCount, sniffed.size)
+        },
+        combine(
+            userSettingsRepository.userSettings,
+            searchEngineRepository.observeAll(),
+            proxyController.status,
+            isBookmarkedFlow,
+        ) { settings, engines, proxy, bookmarked ->
+            DataTuple(settings, engines, proxy, bookmarked)
+        },
+        combine(
+            isAddressBarEditing,
+            isMenuVisible,
+            overrideSearchEngine,
+            suggestions,
+        ) { editing, menu, overrideEngine, sugg ->
+            OverlayTuple(editing, menu, overrideEngine, sugg)
+        },
+    ) { tabTuple, dataTuple, overlay ->
+        val host = UrlResolver.extractHost(tabTuple.tab.url)
+        val siteBlocked = host.isNotBlank() && adBlockEngine.isSiteWhitelisted(host)
+        val defaultEngine = dataTuple.engines.firstOrNull { it.id == dataTuple.settings.searchEngineId }
+            ?: SearchEngine.defaultForLocale()
+        BrowserUiState(
+            tab = tabTuple.tab,
+            customView = tabTuple.customView,
+            normalTabCount = tabTuple.normalCount,
+            incognitoTabCount = tabTuple.incognitoCount,
+            sniffedCount = tabTuple.sniffedCount,
+            toolbarAutoHide = dataTuple.settings.toolbarAutoHide,
+            incognitoSecureFlag = dataTuple.settings.incognitoSecureFlag,
+            downloadThreads = dataTuple.settings.downloadThreads,
+            isBookmarked = dataTuple.bookmarked,
+            isSiteAdBlockEnabled = !siteBlocked,
+            webDarkMode = dataTuple.settings.webDarkMode,
+            proxyStatus = dataTuple.proxy,
+            searchEngines = dataTuple.engines,
+            defaultSearchEngine = defaultEngine,
+            overrideSearchEngine = overlay.overrideEngine,
+            isAddressBarEditing = overlay.editing,
+            isMenuVisible = overlay.menu,
+            suggestions = overlay.suggestions,
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = BrowserUiState(),
+    )
+
+    private data class DataTuple(
+        val settings: com.dumese.qi.core.model.UserSettings,
+        val engines: List<SearchEngine>,
+        val proxy: ProxyStatus,
+        val bookmarked: Boolean,
+    )
+
+    private data class TabTuple(
+        val tab: TabState,
+        val customView: CustomViewState?,
+        val normalCount: Int,
+        val incognitoCount: Int,
+        val sniffedCount: Int,
+    )
+
+    private data class OverlayTuple(
+        val editing: Boolean,
+        val menu: Boolean,
+        val overrideEngine: SearchEngine?,
+        val suggestions: List<AddressSuggestion>,
+    )
+
+    fun getOrCreateWebView(): WebView = tabManager.getOrCreateActiveWebView()
+
+    fun attachToActivity(activity: Activity) = tabManager.attachToActivity(activity)
+
+    fun detachFromActivity(activity: Activity) = tabManager.detachFromActivity(activity)
+
+    fun onActivityResume() = tabManager.onActivityResume()
+
+    fun onActivityPause() = tabManager.onActivityPause()
+
+    fun openAddressBar() {
+        isMenuVisible.value = false
+        isAddressBarEditing.value = true
+        updateSuggestions("")
+    }
+
+    fun closeAddressBar() {
+        isAddressBarEditing.value = false
+        overrideSearchEngine.value = null
+        suggestionJob?.cancel()
+        suggestions.value = emptyList()
+    }
+
+    fun updateSuggestions(query: String) {
+        suggestionJob?.cancel()
+        // Never leak or query history/bookmarks suggestions when browsing incognito
+        if (uiState.value.tab.isIncognito || query.isBlank()) {
+            suggestions.value = emptyList()
+            return
+        }
+        suggestionJob = viewModelScope.launch {
+            val bookmarks = bookmarkRepository.search(query, limit = 3).map {
+                AddressSuggestion.BookmarkItem(
+                    key = "bm_${it.id}",
+                    title = it.title,
+                    url = it.url,
+                )
+            }
+            val bookmarkUrls = bookmarks.map { it.url }.toSet()
+            val history = historyRepository.search(query, limit = 5)
+                .filter { it.url !in bookmarkUrls }
+                .take(4)
+                .map {
+                    AddressSuggestion.HistoryItem(
+                        key = "hi_${it.id}",
+                        title = it.title,
+                        url = it.url,
+                    )
+                }
+            // Top-down relevance order to sit right beneath the Chrome-style top address bar
+            suggestions.value = bookmarks + history
+        }
+    }
+
+    fun selectSearchEngine(engine: SearchEngine) {
+        // Temporary per-search override (global default is changed in Settings)
+        overrideSearchEngine.value = engine
+    }
+
+    fun allowExternalAppForHost(host: String) {
+        if (host.isBlank()) return
+        viewModelScope.launch {
+            val existing = siteSettingRepository.get(host) ?: SiteSetting(host = host)
+            siteSettingRepository.upsert(existing.copy(externalAppAllowed = true))
+        }
+    }
+
+    fun openUrlInNewTab(url: String, isIncognito: Boolean = false) {
+        tabManager.createTab(
+            url = url,
+            isIncognito = isIncognito,
+            parentId = tabManager.activeTabId.value,
+            select = true,
+        )
+    }
+
+    fun enqueueSimpleDownload(url: String, isIncognito: Boolean, onStarted: () -> Unit) {
+        viewModelScope.launch {
+            downloadManager.enqueue(
+                NewDownloadRequest(
+                    url = url,
+                    threadCount = uiState.value.downloadThreads,
+                    isIncognito = isIncognito,
+                ),
+            )
+            onStarted()
+        }
+    }
+
+    fun toggleAdBlockForCurrentSite() {
+        val host = UrlResolver.extractHost(uiState.value.tab.url)
+        if (host.isBlank()) return
+        viewModelScope.launch {
+            val existing = siteSettingRepository.get(host) ?: SiteSetting(host = host)
+            val nextEnabled = !existing.adBlockEnabled
+            siteSettingRepository.upsert(existing.copy(adBlockEnabled = nextEnabled))
+            adBlockEngine.setSiteWhitelisted(host, !nextEnabled)
+        }
+    }
+
+    fun cycleWebDarkMode() {
+        viewModelScope.launch {
+            userSettingsRepository.update { s ->
+                val next = when (s.webDarkMode) {
+                    WebDarkMode.Off -> WebDarkMode.FollowApp
+                    WebDarkMode.FollowApp -> WebDarkMode.ForceDark
+                    WebDarkMode.ForceDark -> WebDarkMode.Off
+                }
+                s.copy(webDarkMode = next)
+            }
+        }
+    }
+
+    fun toggleProxyFromMenu() {
+        if (proxyController.status.value.runtimeState == ProxyRuntimeState.Running) {
+            proxyController.stop()
+        } else {
+            // Proxy page manages node list; navigate there if stopped without active core
+            proxyController.setMode(proxyController.status.value.mode)
+        }
+    }
+
+    fun exitApp(onFinish: () -> Unit) {
+        viewModelScope.launch {
+            val hadIncognito = tabManager.incognitoTabCount.value > 0
+            tabManager.closeAllTabs(isIncognito = true)
+            if (hadIncognito) {
+                downloadManager.clearIncognitoRecords()
+            }
+            var clearSet = emptySet<ClearDataType>()
+            userSettingsRepository.update {
+                clearSet = it.clearDataOnExit
+                it
+            }
+            if (ClearDataType.History in clearSet) {
+                historyRepository.clear(ClearTimeRange.All)
+            }
+            if (ClearDataType.CookiesAndSiteData in clearSet || ClearDataType.Cache in clearSet) {
+                tabManager.clearAllWebData(
+                    clearCookies = ClearDataType.CookiesAndSiteData in clearSet,
+                    clearCache = ClearDataType.Cache in clearSet,
+                )
+            }
+            if (ClearDataType.DownloadRecords in clearSet) {
+                downloadManager.tasks.value.filter { !it.isActive }.forEach {
+                    downloadManager.delete(it.id, deleteFile = false)
+                }
+            }
+            proxyController.stop()
+            onFinish()
+        }
+    }
+
+    fun submitInput(input: String) {
+        val engine = uiState.value.activeSearchEngine
+        closeAddressBar()
+        tabManager.loadInput(input, engine)
+    }
+
+    fun openUrl(url: String) {
+        closeAddressBar()
+        tabManager.loadUrl(url)
+    }
+
+    fun openMenu() {
+        isMenuVisible.value = true
+    }
+
+    fun closeMenu() {
+        isMenuVisible.value = false
+    }
+
+    fun captureActiveThumbnail() {
+        tabManager.captureActiveThumbnail()
+    }
+
+    fun newTab(isIncognito: Boolean = false) {
+        closeMenu()
+        closeAddressBar()
+        tabManager.createTab(isIncognito = isIncognito, select = true)
+    }
+
+    fun closeCurrentTab() {
+        closeMenu()
+        closeAddressBar()
+        tabManager.closeTab(tabManager.activeTabId.value)
+    }
+
+    fun goHome() {
+        closeMenu()
+        closeAddressBar()
+        tabManager.goHome()
+    }
+
+    fun toggleCurrentBookmark(onResult: (Boolean) -> Unit) {
+        val tab = uiState.value.tab
+        if (tab.url.isBlank()) return
+        viewModelScope.launch {
+            val added = bookmarkRepository.toggleBookmark(
+                title = tab.title.ifBlank { tab.url },
+                url = tab.url,
+            )
+            onResult(added)
+        }
+    }
+
+    fun startDownload(
+        request: BrowserRequest.Download,
+        fileName: String,
+        threadCount: Int,
+        onStarted: () -> Unit,
+    ) {
+        viewModelScope.launch {
+            val headers = buildMap {
+                if (request.userAgent.isNotBlank()) put("User-Agent", request.userAgent)
+                if (request.cookie.isNotBlank()) put("Cookie", request.cookie)
+                if (request.referer.isNotBlank()) put("Referer", request.referer)
+            }
+            downloadManager.enqueue(
+                NewDownloadRequest(
+                    url = request.url,
+                    suggestedFileName = fileName,
+                    mimeType = request.mimeType,
+                    contentLength = request.contentLength,
+                    headers = headers,
+                    threadCount = threadCount,
+                    isIncognito = request.isIncognito,
+                ),
+            )
+            onStarted()
+        }
+    }
+
+    fun reload() = tabManager.reload()
+
+    fun stopLoading() = tabManager.stopLoading()
+
+    fun toggleDesktopMode() = tabManager.toggleDesktopMode()
+
+    fun goBack(): Boolean = tabManager.goBack()
+
+    fun goForward(): Boolean = tabManager.goForward()
+
+    fun getBackHistory(): List<BackHistoryItem> = tabManager.getBackHistory()
+
+    fun navigateHistoryBySteps(steps: Int) = tabManager.navigateHistoryBySteps(steps)
+
+    fun hideCustomView() = tabManager.hideCustomView()
+
+    fun recoverFromCrash() = tabManager.recoverFromCrash()
+
+    fun activeTabIndexInSection(): Int {
+        val active = tabManager.activeTabState.value
+        val sectionTabs = tabManager.tabs.value.filter { it.isIncognito == active.isIncognito }
+        return sectionTabs.indexOfFirst { it.id == active.id }.coerceAtLeast(0)
+    }
+
+    fun loadActiveThumbnail(): android.graphics.Bitmap? {
+        val active = tabManager.activeTabState.value
+        return tabManager.loadThumbnail(active.id, active.isIncognito)
+    }
+}

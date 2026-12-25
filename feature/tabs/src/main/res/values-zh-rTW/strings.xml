@@ -1,0 +1,15 @@
+<resources>
+    <string name="tabs_normal_count">一般 %1$d</string>
+    <string name="tabs_incognito_count">無痕 %1$d</string>
+    <string name="tabs_close_all">全部關閉</string>
+    <string name="tabs_new_tab">新分頁</string>
+    <string name="tabs_incognito_new_tab">無痕分頁</string>
+    <string name="tabs_done">完成</string>
+    <string name="tabs_close">關閉分頁</string>
+    <string name="tabs_closed">已關閉分頁</string>
+    <string name="tabs_undo">復原</string>
+    <string name="tabs_empty">暫無開啟的分頁</string>
+    <string name="tabs_no_incognito">暫無無痕分頁</string>
+    <string name="tabs_incognito_hint">無痕模式不會儲存瀏覽紀錄、Cookie 與網站資料。</string>
+    <string name="tabs_incognito_limited_hint">此 WebView 不支援多 Profile，關閉全部無痕分頁後將清除全域網站資料。</string>
+</resources>

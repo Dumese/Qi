@@ -1,0 +1,25 @@
+<resources>
+    <string name="proxy_title">Proxy</string>
+    <string name="proxy_back">Back</string>
+    <string name="proxy_add">Add</string>
+    <string name="proxy_add_subscription">Add subscription</string>
+    <string name="proxy_import_clipboard">Import from clipboard</string>
+    <string name="proxy_imported_count">Imported %1$d nodes</string>
+    <string name="proxy_sub_name">Name</string>
+    <string name="proxy_sub_url">Subscription URL</string>
+    <string name="proxy_save">Save</string>
+    <string name="proxy_cancel">Cancel</string>
+    <string name="proxy_status_on">Proxy running</string>
+    <string name="proxy_status_off">Proxy off</string>
+    <string name="proxy_status_error">Proxy error</string>
+    <string name="proxy_mode_rule">Rule</string>
+    <string name="proxy_mode_global">Global</string>
+    <string name="proxy_mode_direct">Direct</string>
+    <string name="proxy_test_all">Test all</string>
+    <string name="proxy_auto_select">Auto select</string>
+    <string name="proxy_empty_nodes">No nodes yet. Import share links or add a subscription.</string>
+    <string name="proxy_timeout">Timeout</string>
+    <string name="proxy_sub_interval_hours">Update interval (hours)</string>
+    <string name="proxy_sub_via_proxy">Update via proxy</string>
+    <string name="proxy_manual_node">Manual node</string>
+</resources>

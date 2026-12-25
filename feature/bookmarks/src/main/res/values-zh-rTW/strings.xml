@@ -1,0 +1,18 @@
+<resources>
+    <string name="bookmarks_title">書籤</string>
+    <string name="bookmarks_root">全部</string>
+    <string name="bookmarks_empty">暫無書籤</string>
+    <string name="bookmarks_no_results">無符合的書籤</string>
+    <string name="bookmarks_search">搜尋書籤</string>
+    <string name="bookmarks_search_hint">搜尋標題或網址</string>
+    <string name="bookmarks_close_search">關閉搜尋</string>
+    <string name="bookmarks_back">返回</string>
+    <string name="bookmarks_new_folder">新增資料夾</string>
+    <string name="bookmarks_folder_name">資料夾名稱</string>
+    <string name="bookmarks_edit">編輯</string>
+    <string name="bookmarks_delete">刪除</string>
+    <string name="bookmarks_field_title">標題</string>
+    <string name="bookmarks_field_url">網址</string>
+    <string name="bookmarks_save">儲存</string>
+    <string name="bookmarks_cancel">取消</string>
+</resources>

@@ -1,0 +1,18 @@
+<resources>
+    <string name="bookmarks_title">书签</string>
+    <string name="bookmarks_root">全部</string>
+    <string name="bookmarks_empty">暂无书签</string>
+    <string name="bookmarks_no_results">无匹配书签</string>
+    <string name="bookmarks_search">搜索书签</string>
+    <string name="bookmarks_search_hint">搜索标题或网址</string>
+    <string name="bookmarks_close_search">关闭搜索</string>
+    <string name="bookmarks_back">返回</string>
+    <string name="bookmarks_new_folder">新建文件夹</string>
+    <string name="bookmarks_folder_name">文件夹名称</string>
+    <string name="bookmarks_edit">编辑</string>
+    <string name="bookmarks_delete">删除</string>
+    <string name="bookmarks_field_title">标题</string>
+    <string name="bookmarks_field_url">网址</string>
+    <string name="bookmarks_save">保存</string>
+    <string name="bookmarks_cancel">取消</string>
+</resources>

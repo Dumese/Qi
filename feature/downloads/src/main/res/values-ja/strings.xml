@@ -1,0 +1,29 @@
+<resources>
+    <string name="downloads_title">ダウンロード</string>
+    <string name="downloads_back">戻る</string>
+    <string name="downloads_add">ダウンロードを追加</string>
+    <string name="downloads_url_hint">ダウンロードURL（https://...）</string>
+    <string name="downloads_threads">スレッド数：%1$d</string>
+    <string name="downloads_start">ダウンロード</string>
+    <string name="downloads_cancel">キャンセル</string>
+    <string name="downloads_tab_active">進行中 %1$d</string>
+    <string name="downloads_tab_completed">完了</string>
+    <string name="downloads_empty_active">進行中のダウンロードはありません</string>
+    <string name="downloads_empty_completed">完了したダウンロードはありません</string>
+    <string name="downloads_pause">一時停止</string>
+    <string name="downloads_resume">再開</string>
+    <string name="downloads_retry">再試行</string>
+    <string name="downloads_share">共有</string>
+    <string name="downloads_copy_link">リンクをコピー</string>
+    <string name="downloads_link_copied">リンクをコピーしました</string>
+    <string name="downloads_delete">削除</string>
+    <string name="downloads_delete_title">ダウンロードを削除</string>
+    <string name="downloads_also_delete_file">ファイルも削除する</string>
+    <string name="downloads_open_error">このファイルを開けるアプリがありません</string>
+    <string name="downloads_status_queued">待機中</string>
+    <string name="downloads_status_running">ダウンロード中</string>
+    <string name="downloads_status_paused">一時停止中</string>
+    <string name="downloads_status_merging">結合中…</string>
+    <string name="downloads_status_failed">失敗</string>
+    <string name="downloads_non_resumable">レジューム不可</string>
+</resources>

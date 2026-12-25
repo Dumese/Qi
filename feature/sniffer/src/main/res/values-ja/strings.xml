@@ -1,0 +1,19 @@
+<resources>
+    <string name="sniffer_title">リソース（%1$d）</string>
+    <string name="sniffer_back">戻る</string>
+    <string name="sniffer_cancel">キャンセル</string>
+    <string name="sniffer_filter_all">すべて</string>
+    <string name="sniffer_filter_video">動画 %1$d</string>
+    <string name="sniffer_filter_audio">音声 %1$d</string>
+    <string name="sniffer_filter_image">画像 %1$d</string>
+    <string name="sniffer_filter_m3u8">M3U8 %1$d</string>
+    <string name="sniffer_empty">このページでメディアは検出されませんでした</string>
+    <string name="sniffer_preview">プレビュー</string>
+    <string name="sniffer_download">ダウンロード</string>
+    <string name="sniffer_copy">リンクをコピー</string>
+    <string name="sniffer_copied">コピーしました</string>
+    <string name="sniffer_protected">保護済み</string>
+    <string name="sniffer_download_started">ダウンロードに追加しました</string>
+    <string name="sniffer_download_threads">スレッド数：%1$d</string>
+    <string name="sniffer_via_proxy">内蔵プロキシ経由でダウンロード</string>
+</resources>

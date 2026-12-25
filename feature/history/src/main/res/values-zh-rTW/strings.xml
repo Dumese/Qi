@@ -1,0 +1,17 @@
+<resources>
+    <string name="history_title">瀏覽紀錄</string>
+    <string name="history_today">今天</string>
+    <string name="history_yesterday">昨天</string>
+    <string name="history_empty">暫無瀏覽紀錄</string>
+    <string name="history_no_results">無符合的瀏覽紀錄</string>
+    <string name="history_search">搜尋紀錄</string>
+    <string name="history_search_hint">搜尋標題或網址</string>
+    <string name="history_close_search">關閉搜尋</string>
+    <string name="history_back">返回</string>
+    <string name="history_clear">清除紀錄</string>
+    <string name="history_clear_confirm">清除</string>
+    <string name="history_cancel">取消</string>
+    <string name="history_range_last_hour">最近一小時</string>
+    <string name="history_range_today">今天</string>
+    <string name="history_range_all">全部</string>
+</resources>

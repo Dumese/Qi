@@ -1,0 +1,29 @@
+<resources>
+    <string name="downloads_title">Downloads</string>
+    <string name="downloads_back">Back</string>
+    <string name="downloads_add">Add download</string>
+    <string name="downloads_url_hint">Download URL (https://...)</string>
+    <string name="downloads_threads">Threads: %1$d</string>
+    <string name="downloads_start">Download</string>
+    <string name="downloads_cancel">Cancel</string>
+    <string name="downloads_tab_active">Active %1$d</string>
+    <string name="downloads_tab_completed">Completed</string>
+    <string name="downloads_empty_active">No active downloads</string>
+    <string name="downloads_empty_completed">No completed downloads</string>
+    <string name="downloads_pause">Pause</string>
+    <string name="downloads_resume">Resume</string>
+    <string name="downloads_retry">Retry</string>
+    <string name="downloads_share">Share</string>
+    <string name="downloads_copy_link">Copy link</string>
+    <string name="downloads_link_copied">Download link copied</string>
+    <string name="downloads_delete">Delete</string>
+    <string name="downloads_delete_title">Delete download</string>
+    <string name="downloads_also_delete_file">Also delete downloaded file</string>
+    <string name="downloads_open_error">No app available to open this file</string>
+    <string name="downloads_status_queued">Queued</string>
+    <string name="downloads_status_running">Downloading</string>
+    <string name="downloads_status_paused">Paused</string>
+    <string name="downloads_status_merging">Merging…</string>
+    <string name="downloads_status_failed">Failed</string>
+    <string name="downloads_non_resumable">Non-resumable</string>
+</resources>

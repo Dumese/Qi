@@ -1,0 +1,15 @@
+<resources>
+    <string name="tabs_normal_count">普通 %1$d</string>
+    <string name="tabs_incognito_count">无痕 %1$d</string>
+    <string name="tabs_close_all">关闭全部</string>
+    <string name="tabs_new_tab">新标签</string>
+    <string name="tabs_incognito_new_tab">无痕标签</string>
+    <string name="tabs_done">完成</string>
+    <string name="tabs_close">关闭标签</string>
+    <string name="tabs_closed">已关闭标签</string>
+    <string name="tabs_undo">撤销</string>
+    <string name="tabs_empty">暂无打开的标签</string>
+    <string name="tabs_no_incognito">暂无无痕标签</string>
+    <string name="tabs_incognito_hint">无痕模式不会保存浏览记录、Cookie 与网站数据。</string>
+    <string name="tabs_incognito_limited_hint">当前 WebView 不支持多 Profile，关闭全部无痕标签后将清除全局站点数据。</string>
+</resources>

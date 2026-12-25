@@ -1,0 +1,18 @@
+<resources>
+    <string name="bookmarks_title">ブックマーク</string>
+    <string name="bookmarks_root">すべて</string>
+    <string name="bookmarks_empty">ブックマークはありません</string>
+    <string name="bookmarks_no_results">一致するブックマークがありません</string>
+    <string name="bookmarks_search">ブックマークを検索</string>
+    <string name="bookmarks_search_hint">タイトルまたはURLを検索</string>
+    <string name="bookmarks_close_search">検索を閉じる</string>
+    <string name="bookmarks_back">戻る</string>
+    <string name="bookmarks_new_folder">新しいフォルダ</string>
+    <string name="bookmarks_folder_name">フォルダ名</string>
+    <string name="bookmarks_edit">編集</string>
+    <string name="bookmarks_delete">削除</string>
+    <string name="bookmarks_field_title">タイトル</string>
+    <string name="bookmarks_field_url">URL</string>
+    <string name="bookmarks_save">保存</string>
+    <string name="bookmarks_cancel">キャンセル</string>
+</resources>

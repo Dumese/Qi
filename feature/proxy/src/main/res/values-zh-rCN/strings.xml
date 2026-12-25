@@ -1,0 +1,25 @@
+<resources>
+    <string name="proxy_title">代理</string>
+    <string name="proxy_back">返回</string>
+    <string name="proxy_add">添加</string>
+    <string name="proxy_add_subscription">添加订阅</string>
+    <string name="proxy_import_clipboard">从剪贴板导入</string>
+    <string name="proxy_imported_count">已导入 %1$d 个节点</string>
+    <string name="proxy_sub_name">名称</string>
+    <string name="proxy_sub_url">订阅链接</string>
+    <string name="proxy_save">保存</string>
+    <string name="proxy_cancel">取消</string>
+    <string name="proxy_status_on">代理运行中</string>
+    <string name="proxy_status_off">代理已关闭</string>
+    <string name="proxy_status_error">代理错误</string>
+    <string name="proxy_mode_rule">规则</string>
+    <string name="proxy_mode_global">全局</string>
+    <string name="proxy_mode_direct">直连</string>
+    <string name="proxy_test_all">全部测速</string>
+    <string name="proxy_auto_select">自动选择</string>
+    <string name="proxy_empty_nodes">暂无节点，请导入分享链接或添加订阅。</string>
+    <string name="proxy_timeout">超时</string>
+    <string name="proxy_sub_interval_hours">更新间隔（小时）</string>
+    <string name="proxy_sub_via_proxy">通过代理更新</string>
+    <string name="proxy_manual_node">手动添加节点</string>
+</resources>
