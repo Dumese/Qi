@@ -1,0 +1,35 @@
+<resources>
+    <string name="location_title">虚拟定位</string>
+    <string name="location_back">返回</string>
+    <string name="location_add">添加方案</string>
+    <string name="location_spoofing">浏览器定位伪装</string>
+    <string name="location_scope_hint">仅在 Qi 浏览器内生效，不修改系统 GPS。</string>
+    <string name="location_empty">暂无保存方案，点击 + 添加坐标。</string>
+    <string name="location_name">方案名称</string>
+    <string name="location_coords_hint">坐标（十进制、度分秒或 geo:）</string>
+    <string name="location_timezone_hint">时区（可选，如 Asia/Shanghai）</string>
+    <string name="location_locale_hint">语言（可选，如 zh-CN）</string>
+    <string name="location_invalid_coords">坐标格式无效</string>
+    <string name="location_invalid_profile">精度、海拔、时区或语言格式无效</string>
+    <string name="location_save">保存</string>
+    <string name="location_cancel">取消</string>
+    <string name="location_tianditu_key">天地图 Key（可选）</string>
+    <string name="location_tianditu_hint">填入 tk Key 以启用地图选点</string>
+    <string name="location_save_key">保存 Key</string>
+    <string name="location_open_map_picker">打开地图选点</string>
+    <string name="location_accuracy_m">精度（米）</string>
+    <string name="location_altitude_m">海拔（米）</string>
+    <string name="location_map_key_missing">未配置天地图 API Key。请在 local.properties 中添加 TIANDITU_KEY 或在虚拟定位页面设置。</string>
+    <string name="location_clipboard_coords">剪贴板坐标：%1$s</string>
+    <string name="location_go">前往</string>
+    <string name="location_copied">已复制</string>
+    <string name="location_manual_input">手动输入坐标</string>
+    <string name="location_edit_profile">编辑方案</string>
+    <string name="location_delete">删除</string>
+    <string name="location_deleted">已删除定位方案</string>
+    <string name="location_undo">撤销</string>
+    <string name="location_key_saved">Key 已保存</string>
+    <string name="location_toggle_layer">切换矢量/影像底图</string>
+    <string name="location_clear_search">清空搜索</string>
+    <string name="location_search_empty_hint">未找到地点，海外位置可直接输入坐标。</string>
+</resources>

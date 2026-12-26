@@ -1,0 +1,27 @@
+<resources>
+    <string name="tabs_normal_count">普通 %1$d</string>
+    <string name="tabs_incognito_count">无痕 %1$d</string>
+    <string name="tabs_close_all">关闭全部</string>
+    <string name="tabs_new_tab">新标签</string>
+    <string name="tabs_incognito_new_tab">无痕标签</string>
+    <string name="tabs_done">完成</string>
+    <string name="tabs_close">关闭标签</string>
+    <string name="tabs_closed">已关闭标签</string>
+    <string name="tabs_undo">撤销</string>
+    <string name="tabs_empty">暂无打开的标签</string>
+    <string name="tabs_no_incognito">暂无无痕标签</string>
+    <string name="tabs_incognito_hint">无痕模式不会保存浏览记录、Cookie 与网站数据。</string>
+    <string name="tabs_incognito_limited_hint">当前 WebView 不支持多 Profile，关闭全部无痕标签后将清除全局站点数据。</string>
+    <string name="tabs_more_options">更多选项</string>
+    <string name="tabs_close_all_confirm_title">关闭全部标签？</string>
+    <string name="tabs_close_all_normal_message">确定关闭全部 %1$d 个标签页吗？</string>
+    <string name="tabs_close_all_incognito_message">确定关闭全部 %1$d 个无痕标签页并清除无痕数据吗？</string>
+    <string name="tabs_cancel">取消</string>
+    <string name="tabs_search">搜索标签页</string>
+    <string name="tabs_search_hint">搜索已打开的标签页</string>
+    <string name="tabs_search_close">关闭搜索</string>
+    <string name="tabs_search_no_results">无匹配标签页</string>
+    <string name="tabs_recently_closed">最近关闭</string>
+    <string name="tabs_recently_closed_count">最近关闭（%1$d）</string>
+    <string name="tabs_recently_closed_empty">暂无最近关闭的标签页</string>
+</resources>

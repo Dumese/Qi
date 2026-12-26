@@ -1,0 +1,35 @@
+<resources>
+    <string name="sniffer_title">嗅探资源（%1$d）</string>
+    <string name="sniffer_back">返回</string>
+    <string name="sniffer_cancel">取消</string>
+    <string name="sniffer_filter_all">全部</string>
+    <string name="sniffer_filter_video">视频 %1$d</string>
+    <string name="sniffer_filter_audio">音频 %1$d</string>
+    <string name="sniffer_filter_image">图片 %1$d</string>
+    <string name="sniffer_filter_m3u8">M3U8 %1$d</string>
+    <string name="sniffer_empty">当前页面未检测到媒体资源</string>
+    <string name="sniffer_preview">预览</string>
+    <string name="sniffer_download">下载</string>
+    <string name="sniffer_copy">复制链接</string>
+    <string name="sniffer_copied">已复制链接</string>
+    <string name="sniffer_protected">受保护</string>
+    <string name="sniffer_download_started">已加入下载队列</string>
+    <string name="sniffer_download_threads">下载线程数：%1$d</string>
+    <string name="sniffer_via_proxy">通过内置代理下载</string>
+    <string name="sniffer_filter_all_count">全部 %1$d</string>
+    <string name="sniffer_view_downloads">查看</string>
+    <string name="sniffer_filename_label">文件名</string>
+    <string name="sniffer_type_video">视频</string>
+    <string name="sniffer_type_audio">音频</string>
+    <string name="sniffer_type_image">图片</string>
+    <string name="sniffer_live_badge">直播</string>
+    <string name="sniffer_live_no_download">直播流暂不支持下载</string>
+    <string name="sniffer_stream_default">默认清晰度</string>
+    <string name="sniffer_aspect_ratio">画面比例</string>
+    <string name="sniffer_rotate_screen">切换横竖屏</string>
+    <string name="sniffer_resize_fit">适应</string>
+    <string name="sniffer_resize_zoom">裁剪填充</string>
+    <string name="sniffer_resize_fill">拉伸</string>
+    <string name="sniffer_player_error">播放失败</string>
+    <string name="sniffer_retry">重试</string>
+</resources>

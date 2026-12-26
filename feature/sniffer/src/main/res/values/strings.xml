@@ -1,0 +1,35 @@
+<resources>
+    <string name="sniffer_title">Resources (%1$d)</string>
+    <string name="sniffer_back">Back</string>
+    <string name="sniffer_cancel">Cancel</string>
+    <string name="sniffer_filter_all">All</string>
+    <string name="sniffer_filter_video">Video %1$d</string>
+    <string name="sniffer_filter_audio">Audio %1$d</string>
+    <string name="sniffer_filter_image">Image %1$d</string>
+    <string name="sniffer_filter_m3u8">M3U8 %1$d</string>
+    <string name="sniffer_empty">No media resources detected on this page</string>
+    <string name="sniffer_preview">Preview</string>
+    <string name="sniffer_download">Download</string>
+    <string name="sniffer_copy">Copy link</string>
+    <string name="sniffer_copied">Link copied</string>
+    <string name="sniffer_protected">Protected</string>
+    <string name="sniffer_download_started">Download queued</string>
+    <string name="sniffer_download_threads">Threads: %1$d</string>
+    <string name="sniffer_via_proxy">Via built-in proxy</string>
+    <string name="sniffer_filter_all_count">All %1$d</string>
+    <string name="sniffer_view_downloads">View</string>
+    <string name="sniffer_filename_label">File name</string>
+    <string name="sniffer_type_video">Video</string>
+    <string name="sniffer_type_audio">Audio</string>
+    <string name="sniffer_type_image">Image</string>
+    <string name="sniffer_live_badge">LIVE</string>
+    <string name="sniffer_live_no_download">Live streams cannot be downloaded yet</string>
+    <string name="sniffer_stream_default">Stream</string>
+    <string name="sniffer_aspect_ratio">Aspect ratio</string>
+    <string name="sniffer_rotate_screen">Rotate screen</string>
+    <string name="sniffer_resize_fit">Fit</string>
+    <string name="sniffer_resize_zoom">Crop</string>
+    <string name="sniffer_resize_fill">Stretch</string>
+    <string name="sniffer_player_error">Playback failed</string>
+    <string name="sniffer_retry">Retry</string>
+</resources>

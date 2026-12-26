@@ -1,0 +1,30 @@
+<resources>
+    <string name="history_title">履歴</string>
+    <string name="history_today">今日</string>
+    <string name="history_yesterday">昨日</string>
+    <string name="history_empty">閲覧履歴はありません</string>
+    <string name="history_no_results">一致する履歴がありません</string>
+    <string name="history_search">履歴を検索</string>
+    <string name="history_search_hint">タイトルまたはURLを検索</string>
+    <string name="history_close_search">検索を閉じる</string>
+    <string name="history_back">戻る</string>
+    <string name="history_clear">履歴を消去</string>
+    <string name="history_clear_confirm">消去</string>
+    <string name="history_cancel">キャンセル</string>
+    <string name="history_range_last_hour">過去1時間</string>
+    <string name="history_range_today">今日</string>
+    <string name="history_range_all">全期間</string>
+    <string name="history_delete_item">この履歴を削除</string>
+    <string name="history_deleted">履歴を削除しました</string>
+    <string name="history_cleared">履歴を消去しました</string>
+    <string name="history_undo">元に戻す</string>
+    <string name="history_copied">リンクをコピーしました</string>
+    <string name="history_open_new_tab">新しいタブで開く</string>
+    <string name="history_open_incognito">シークレットタブで開く</string>
+    <string name="history_copy_link">リンクをコピー</string>
+    <string name="history_selected_count">%1$d 件選択中</string>
+    <string name="history_select_all">すべて選択</string>
+    <string name="history_select">選択</string>
+    <string name="history_delete_selected_title">選択した履歴を削除しますか？</string>
+    <string name="history_delete_selected_message">選択した %1$d 件の履歴を削除しますか？</string>
+</resources>

@@ -1,0 +1,27 @@
+<resources>
+    <string name="tabs_normal_count">一般 %1$d</string>
+    <string name="tabs_incognito_count">無痕 %1$d</string>
+    <string name="tabs_close_all">全部關閉</string>
+    <string name="tabs_new_tab">新分頁</string>
+    <string name="tabs_incognito_new_tab">無痕分頁</string>
+    <string name="tabs_done">完成</string>
+    <string name="tabs_close">關閉分頁</string>
+    <string name="tabs_closed">已關閉分頁</string>
+    <string name="tabs_undo">復原</string>
+    <string name="tabs_empty">暫無開啟的分頁</string>
+    <string name="tabs_no_incognito">暫無無痕分頁</string>
+    <string name="tabs_incognito_hint">無痕模式不會儲存瀏覽紀錄、Cookie 與網站資料。</string>
+    <string name="tabs_incognito_limited_hint">此 WebView 不支援多 Profile，關閉全部無痕分頁後將清除全域網站資料。</string>
+    <string name="tabs_more_options">更多選項</string>
+    <string name="tabs_close_all_confirm_title">關閉全部分頁？</string>
+    <string name="tabs_close_all_normal_message">確定關閉全部 %1$d 個分頁嗎？</string>
+    <string name="tabs_close_all_incognito_message">確定關閉全部 %1$d 個無痕分頁並清除無痕資料嗎？</string>
+    <string name="tabs_cancel">取消</string>
+    <string name="tabs_search">搜尋分頁</string>
+    <string name="tabs_search_hint">搜尋已開啟的分頁</string>
+    <string name="tabs_search_close">關閉搜尋</string>
+    <string name="tabs_search_no_results">無符合分頁</string>
+    <string name="tabs_recently_closed">最近關閉</string>
+    <string name="tabs_recently_closed_count">最近關閉（%1$d）</string>
+    <string name="tabs_recently_closed_empty">暫無最近關閉的分頁</string>
+</resources>

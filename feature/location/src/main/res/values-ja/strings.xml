@@ -1,0 +1,35 @@
+<resources>
+    <string name="location_title">仮想位置情報</string>
+    <string name="location_back">戻る</string>
+    <string name="location_add">プロファイル追加</string>
+    <string name="location_spoofing">ブラウザ内位置情報偽装</string>
+    <string name="location_scope_hint">Qi ブラウザ内のみで有効です（システム GPS は変更しません）。</string>
+    <string name="location_empty">保存されたプロファイルはありません。</string>
+    <string name="location_name">プロファイル名</string>
+    <string name="location_coords_hint">座標（10進数・度分秒・geo:）</string>
+    <string name="location_timezone_hint">タイムゾーン（任意、例: Asia/Tokyo）</string>
+    <string name="location_locale_hint">言語（任意、例: ja-JP）</string>
+    <string name="location_invalid_coords">無効な座標です</string>
+    <string name="location_invalid_profile">精度・標高・タイムゾーン・言語の値が無効です</string>
+    <string name="location_save">保存</string>
+    <string name="location_cancel">キャンセル</string>
+    <string name="location_tianditu_key">Tianditu API Key（任意）</string>
+    <string name="location_tianditu_hint">地図表示用の tk キー</string>
+    <string name="location_save_key">キーを保存</string>
+    <string name="location_open_map_picker">地図ピッカーを開く</string>
+    <string name="location_accuracy_m">精度 (m)</string>
+    <string name="location_altitude_m">標高 (m)</string>
+    <string name="location_map_key_missing">Tianditu API Key が設定されていません。local.properties に TIANDITU_KEY を追加するか、仮想位置情報画面で設定してください。</string>
+    <string name="location_clipboard_coords">クリップボード: %1$s</string>
+    <string name="location_go">移動</string>
+    <string name="location_copied">コピーしました</string>
+    <string name="location_manual_input">座標を手動入力</string>
+    <string name="location_edit_profile">プロファイルを編集</string>
+    <string name="location_delete">削除</string>
+    <string name="location_deleted">プロファイルを削除しました</string>
+    <string name="location_undo">元に戻す</string>
+    <string name="location_key_saved">キーを保存しました</string>
+    <string name="location_toggle_layer">地図レイヤーを切り替え</string>
+    <string name="location_clear_search">検索をクリア</string>
+    <string name="location_search_empty_hint">結果が見つかりません。海外の場所は座標で直接入力できます。</string>
+</resources>

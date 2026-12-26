@@ -1,0 +1,30 @@
+<resources>
+    <string name="bookmarks_title">Bookmarks</string>
+    <string name="bookmarks_root">All</string>
+    <string name="bookmarks_empty">No bookmarks yet</string>
+    <string name="bookmarks_no_results">No matching bookmarks</string>
+    <string name="bookmarks_search">Search bookmarks</string>
+    <string name="bookmarks_search_hint">Search title or URL</string>
+    <string name="bookmarks_close_search">Close search</string>
+    <string name="bookmarks_back">Back</string>
+    <string name="bookmarks_new_folder">New folder</string>
+    <string name="bookmarks_folder_name">Folder name</string>
+    <string name="bookmarks_edit">Edit</string>
+    <string name="bookmarks_delete">Delete</string>
+    <string name="bookmarks_field_title">Title</string>
+    <string name="bookmarks_field_url">URL</string>
+    <string name="bookmarks_save">Save</string>
+    <string name="bookmarks_cancel">Cancel</string>
+    <string name="bookmarks_add">Add</string>
+    <string name="bookmarks_new_bookmark">New bookmark</string>
+    <string name="bookmarks_more_options">More options</string>
+    <string name="bookmarks_move">Move</string>
+    <string name="bookmarks_folder_label">Folder</string>
+    <string name="bookmarks_select_all">Select all</string>
+    <string name="bookmarks_selected_count">%1$d selected</string>
+    <string name="bookmarks_deleted">Bookmark deleted</string>
+    <string name="bookmarks_undo">Undo</string>
+    <string name="bookmarks_delete_folder_title">Delete folder?</string>
+    <string name="bookmarks_delete_folder_message">Delete "%1$s" and all items inside it?</string>
+    <string name="bookmarks_delete_selected_message">Delete %1$d selected items (including any items inside selected folders)?</string>
+</resources>
