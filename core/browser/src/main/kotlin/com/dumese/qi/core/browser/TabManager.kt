@@ -63,6 +63,7 @@ interface TabManager {
     val tabCount: StateFlow<Int>
     val incognitoTabCount: StateFlow<Int>
     val incognitoIsolationLimited: StateFlow<Boolean>
+    val incognitoSessionEnded: SharedFlow<Unit>
 
     fun getOrCreateActiveWebView(): WebView
     fun attachToActivity(activity: Activity)
@@ -182,6 +183,9 @@ class MultiTabManager @Inject constructor(
 
     private val _incognitoIsolationLimited = MutableStateFlow(!webViewFactory.supportsMultiProfile)
     override val incognitoIsolationLimited: StateFlow<Boolean> = _incognitoIsolationLimited.asStateFlow()
+
+    private val _incognitoSessionEnded = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+    override val incognitoSessionEnded: SharedFlow<Unit> = _incognitoSessionEnded.asSharedFlow()
 
     init {
         installServiceWorkerInterceptor(adBlockEngine = adBlockEngine)
@@ -909,20 +913,18 @@ class MultiTabManager @Inject constructor(
     override suspend fun clearAllWebData(clearCookies: Boolean, clearCache: Boolean) {
         withContext(mainDispatcher) {
             if (clearCookies) {
-                runCatching {
-                    clearCookieManagerAwait(CookieManager.getInstance())
-                    CookieManager.getInstance().flush()
-                    if (webViewFactory.supportsMultiProfile) {
-                        ProfileStore.getInstance()
-                            .getProfile(WebViewFactory.INCOGNITO_PROFILE_NAME)
-                            ?.cookieManager
-                            ?.let { manager ->
-                                clearCookieManagerAwait(manager)
-                                manager.flush()
-                            }
-                    }
-                    WebStorage.getInstance().deleteAllData()
+                clearCookieManagerAwait(CookieManager.getInstance())
+                CookieManager.getInstance().flush()
+                if (webViewFactory.supportsMultiProfile) {
+                    ProfileStore.getInstance()
+                        .getProfile(WebViewFactory.INCOGNITO_PROFILE_NAME)
+                        ?.cookieManager
+                        ?.let { manager ->
+                            clearCookieManagerAwait(manager)
+                            manager.flush()
+                        }
                 }
+                WebStorage.getInstance().deleteAllData()
             }
             if (clearCache) {
                 if (webViews.isEmpty()) {
@@ -1079,6 +1081,8 @@ class MultiTabManager @Inject constructor(
                 WebStorage.getInstance().deleteAllData()
             }
         }
+        // 在无痕撤销窗口真正过期或显式清空后才通知清理无痕下载记录
+        _incognitoSessionEnded.tryEmit(Unit)
     }
 
     private fun recordHistory(url: String, title: String) {

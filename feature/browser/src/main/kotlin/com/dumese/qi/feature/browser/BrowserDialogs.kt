@@ -183,9 +183,10 @@ internal fun LongPressSheet(
 @Composable
 internal fun WebPermissionDialog(
     permission: BrowserRequest.WebPermission,
-    onAllow: (androidPermissions: List<String>, alwaysAllow: Boolean) -> Unit,
-    onDeny: () -> Unit,
+    onAllow: (androidPermissions: List<String>, rememberChoice: Boolean) -> Unit,
+    onDeny: (rememberChoice: Boolean) -> Unit,
 ) {
+    var rememberChoice by remember(permission) { mutableStateOf(false) }
     val androidPermissions = remember(permission) {
         buildList {
             if (PermissionRequest.RESOURCE_VIDEO_CAPTURE in permission.resources) {
@@ -210,21 +211,32 @@ internal fun WebPermissionDialog(
         }
     }
     AlertDialog(
-        onDismissRequest = onDeny,
+        onDismissRequest = { onDeny(false) },
         title = { Text(stringResource(R.string.browser_permission_title)) },
-        text = { Text(stringResource(R.string.browser_permission_message, permission.origin, label)) },
-        confirmButton = {
-            Row {
-                TextButton(onClick = { onAllow(androidPermissions, false) }) {
-                    Text(stringResource(R.string.browser_allow_once))
-                }
-                TextButton(onClick = { onAllow(androidPermissions, true) }) {
-                    Text(stringResource(R.string.browser_always_allow))
+        text = {
+            Column {
+                Text(stringResource(R.string.browser_permission_message, permission.origin, label))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .padding(top = 8.dp)
+                        .clickable { rememberChoice = !rememberChoice },
+                ) {
+                    Checkbox(
+                        checked = rememberChoice,
+                        onCheckedChange = { rememberChoice = it },
+                    )
+                    Text(text = stringResource(R.string.browser_remember_choice))
                 }
             }
         },
+        confirmButton = {
+            TextButton(onClick = { onAllow(androidPermissions, rememberChoice) }) {
+                Text(stringResource(R.string.browser_allow))
+            }
+        },
         dismissButton = {
-            TextButton(onClick = onDeny) {
+            TextButton(onClick = { onDeny(rememberChoice) }) {
                 Text(stringResource(R.string.browser_deny))
             }
         },

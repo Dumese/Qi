@@ -93,9 +93,6 @@ class BackupRestoreService @Inject constructor(
                 CUSTOM_ID_OFFSET + inserted
             }
             engineIdMap[engine.id] = domainId
-            if (engine.id < CUSTOM_ID_OFFSET) {
-                engineIdMap[engine.id] = domainId
-            }
         }
 
         val profileIdMap = mutableMapOf<Long, Long>()

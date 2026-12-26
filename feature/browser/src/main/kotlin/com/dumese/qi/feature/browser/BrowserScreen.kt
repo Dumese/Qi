@@ -566,9 +566,9 @@ internal fun BrowserRoute(
         pendingWebPermissions.firstOrNull()?.let { perm ->
             WebPermissionDialog(
                 permission = perm,
-                onAllow = { androidPermissions, alwaysAllow ->
+                onAllow = { androidPermissions, rememberChoice ->
                     pendingWebPermissions.removeFirstOrNull()
-                    if (alwaysAllow) {
+                    if (rememberChoice) {
                         viewModel.updatePermissionPolicy(
                             origin = perm.origin,
                             resources = perm.resources,
@@ -589,7 +589,14 @@ internal fun BrowserRoute(
                         )
                     }
                 },
-                onDeny = {
+                onDeny = { rememberChoice ->
+                    if (rememberChoice) {
+                        viewModel.updatePermissionPolicy(
+                            origin = perm.origin,
+                            resources = perm.resources,
+                            policy = PermissionPolicy.Deny,
+                        )
+                    }
                     perm.request.deny()
                     pendingWebPermissions.removeFirstOrNull()
                 },

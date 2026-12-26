@@ -35,8 +35,7 @@
     <string name="browser_permission_message">%1$s 请求使用：%2$s</string>
     <string name="browser_location_message">%1$s 请求获取您的位置信息。</string>
     <string name="browser_allow">允许</string>
-    <string name="browser_allow_once">仅此次允许</string>
-    <string name="browser_always_allow">始终允许</string>
+    <string name="browser_remember_choice">记住此站点的选择</string>
     <string name="browser_deny">拒绝</string>
     <string name="browser_cancel">取消</string>
     <string name="browser_new_download_title">新建下载</string>

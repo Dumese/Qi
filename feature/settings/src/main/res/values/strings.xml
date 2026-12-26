@@ -64,7 +64,6 @@
     <string name="settings_site_location_policy">Location policy</string>
     <string name="settings_site_camera_permission">Camera permission</string>
     <string name="settings_site_microphone_permission">Microphone permission</string>
-    <string name="settings_site_notification_permission">Notification permission</string>
     <string name="settings_permission_ask">Ask</string>
     <string name="settings_permission_allow">Allow</string>
     <string name="settings_permission_deny">Deny</string>

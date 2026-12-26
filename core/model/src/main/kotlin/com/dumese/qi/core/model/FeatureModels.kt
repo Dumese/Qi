@@ -59,6 +59,7 @@ data class SiteSetting(
     val locationProfileId: Long? = null,
     val cameraPermission: PermissionPolicy = PermissionPolicy.Ask,
     val microphonePermission: PermissionPolicy = PermissionPolicy.Ask,
+    // Android WebView 无网页通知权限回调，此字段仅为兼容 v6 表结构与备份格式保留
     val notificationPermission: PermissionPolicy = PermissionPolicy.Ask,
 )
 

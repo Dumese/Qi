@@ -42,6 +42,7 @@ object ProxyBypass {
         add("*.localhost")
         add("*.local")
         add("127.*")
+        add("0.*")
         add("10.*")
         for (second in 16..31) add("172.$second.*")
         add("192.168.*")

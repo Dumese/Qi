@@ -64,7 +64,6 @@
     <string name="settings_site_location_policy">定位策略</string>
     <string name="settings_site_camera_permission">相機權限</string>
     <string name="settings_site_microphone_permission">麥克風權限</string>
-    <string name="settings_site_notification_permission">通知權限</string>
     <string name="settings_permission_ask">每次詢問</string>
     <string name="settings_permission_allow">允許</string>
     <string name="settings_permission_deny">拒絕</string>

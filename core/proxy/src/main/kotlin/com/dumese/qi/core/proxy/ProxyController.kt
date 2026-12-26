@@ -184,13 +184,8 @@ class DefaultProxyController @Inject constructor(
             selectedNodeId = node?.id,
             selectedNodeName = node?.name,
         )
-        val reordered = if (node != null) {
-            listOf(node) + lastNodes.filterNot { it.id == node.id }
-        } else {
-            lastNodes
-        }
-        if (node != null && lastNodes.any { it.id == node.id }) {
-            lastNodes = reordered
+        if (node != null) {
+            lastNodes = listOf(node) + lastNodes.filterNot { it.id == node.id }
         }
         val shouldReload = current.runtimeState == ProxyRuntimeState.Running ||
             (current.runtimeState == ProxyRuntimeState.Error && proxyService != null)

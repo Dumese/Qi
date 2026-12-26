@@ -53,4 +53,14 @@ class ProxyBypassTest {
             assertFalse("Unexpected bypass for $host", ProxyBypass.shouldBypassProxy(host))
         }
     }
+
+    @Test
+    fun `webViewBypassRules includes zero-net loopback and private prefixes`() {
+        val rules = ProxyBypass.webViewBypassRules()
+        assertTrue(rules.contains("localhost"))
+        assertTrue(rules.contains("0.*"))
+        assertTrue(rules.contains("127.*"))
+        assertTrue(rules.contains("192.168.*"))
+        assertTrue(rules.contains("[::1]"))
+    }
 }

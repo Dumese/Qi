@@ -239,7 +239,6 @@ private fun SiteSettingEditDialog(
     var locProfileId by remember(site) { mutableStateOf(site.locationProfileId) }
     var cameraPermission by remember(site) { mutableStateOf(site.cameraPermission) }
     var microphonePermission by remember(site) { mutableStateOf(site.microphonePermission) }
-    var notificationPermission by remember(site) { mutableStateOf(site.notificationPermission) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -288,11 +287,6 @@ private fun SiteSettingEditDialog(
                     label = stringResource(R.string.settings_site_microphone_permission),
                     value = microphonePermission,
                     onValueChange = { microphonePermission = it },
-                )
-                PermissionPolicyField(
-                    label = stringResource(R.string.settings_site_notification_permission),
-                    value = notificationPermission,
-                    onValueChange = { notificationPermission = it },
                 )
                 Text(
                     stringResource(R.string.settings_site_location_policy),
@@ -367,7 +361,6 @@ private fun SiteSettingEditDialog(
                             locationProfileId = if (locPolicy == LocationSitePolicy.UseProfile) locProfileId else null,
                             cameraPermission = cameraPermission,
                             microphonePermission = microphonePermission,
-                            notificationPermission = notificationPermission,
                         ),
                     )
                 },

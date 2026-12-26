@@ -97,12 +97,8 @@ class BrowserViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            var previousCount = tabManager.incognitoTabCount.value
-            tabManager.incognitoTabCount.collect { count ->
-                if (count == 0 && previousCount > 0) {
-                    downloadManager.clearIncognitoRecords()
-                }
-                previousCount = count
+            tabManager.incognitoSessionEnded.collect {
+                downloadManager.clearIncognitoRecords()
             }
         }
     }

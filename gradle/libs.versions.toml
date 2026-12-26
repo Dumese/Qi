@@ -23,7 +23,7 @@ kotlinxSerializationJson = "1.9.0"
 okhttp = "5.5.1"
 junit = "4.13.2"
 androidxJunit = "1.2.1"
-androidxEspressoCore = "3.6.1"
+androidxEspressoCore = "3.7.0"
 
 [libraries]
 # AndroidX Core & AppCompat

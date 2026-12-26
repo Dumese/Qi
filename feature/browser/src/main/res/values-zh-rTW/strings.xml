@@ -35,8 +35,7 @@
     <string name="browser_permission_message">%1$s 要求使用：%2$s</string>
     <string name="browser_location_message">%1$s 要求存取您的位置資訊。</string>
     <string name="browser_allow">允許</string>
-    <string name="browser_allow_once">僅此次允許</string>
-    <string name="browser_always_allow">一律允許</string>
+    <string name="browser_remember_choice">記住此網站的選擇</string>
     <string name="browser_deny">拒絕</string>
     <string name="browser_cancel">取消</string>
     <string name="browser_new_download_title">新增下載</string>

@@ -64,7 +64,6 @@
     <string name="settings_site_location_policy">位置情報ポリシー</string>
     <string name="settings_site_camera_permission">カメラの権限</string>
     <string name="settings_site_microphone_permission">マイクの権限</string>
-    <string name="settings_site_notification_permission">通知の権限</string>
     <string name="settings_permission_ask">毎回確認</string>
     <string name="settings_permission_allow">許可</string>
     <string name="settings_permission_deny">拒否</string>

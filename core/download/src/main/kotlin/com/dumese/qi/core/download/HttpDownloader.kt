@@ -86,8 +86,10 @@ class HttpDownloader @Inject constructor(
                 url = entity.url,
                 mimeType = resolvedMime,
             )
-            uri = entity.destUri?.let { Uri.parse(it) }
-                ?: mediaStoreSink.createPendingFile(resolvedName, resolvedMime)
+            entity.destUri?.let { oldUri ->
+                mediaStoreSink.deleteFile(Uri.parse(oldUri))
+            }
+            uri = mediaStoreSink.createPendingFile(resolvedName, resolvedMime)
             val supportsRange = probe.supportsRange && probe.totalBytes > 0L
             chunks = if (supportsRange) {
                 ChunkPlanner.planChunks(taskId, probe.totalBytes, entity.threadCount)

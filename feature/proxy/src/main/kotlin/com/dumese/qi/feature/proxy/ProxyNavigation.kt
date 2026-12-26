@@ -406,7 +406,15 @@ class ProxyViewModel @Inject constructor(
             }
         }
         if (selectedWasDeleted && settings.proxy.enabled) {
-            proxyController.start(nodes, settings.proxy.mode)
+            if (nodes.isEmpty()) {
+                proxyController.stop()
+                proxyController.syncNodes(emptyList())
+                userSettingsRepository.update {
+                    it.copy(proxy = it.proxy.copy(enabled = false, selectedNodeId = null))
+                }
+            } else {
+                proxyController.start(nodes, settings.proxy.mode)
+            }
         } else {
             if (selectedWasDeleted) proxyController.selectNode(null)
             proxyController.syncNodes(nodes)
