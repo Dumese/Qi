@@ -50,7 +50,7 @@ data class SearchEngineEntity(
         ProxyNodeEntity::class,
         LocationProfileEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 abstract class QiDatabase : RoomDatabase() {
@@ -240,5 +240,88 @@ val MIGRATION_4_5 = object : Migration(4, 5) {
             """.trimIndent(),
         )
         db.execSQL("INSERT INTO `history_fts`(`history_fts`) VALUES('rebuild')")
+        db.execSQL(
+            "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_history_fts_BEFORE_UPDATE " +
+                "BEFORE UPDATE ON `history` BEGIN DELETE FROM `history_fts` WHERE `docid`=OLD.`rowid`; END",
+        )
+        db.execSQL(
+            "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_history_fts_BEFORE_DELETE " +
+                "BEFORE DELETE ON `history` BEGIN DELETE FROM `history_fts` WHERE `docid`=OLD.`rowid`; END",
+        )
+        db.execSQL(
+            "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_history_fts_AFTER_UPDATE " +
+                "AFTER UPDATE ON `history` BEGIN INSERT INTO `history_fts`(`docid`, `title`, `url`) " +
+                "VALUES (NEW.`rowid`, NEW.`title`, NEW.`url`); END",
+        )
+        db.execSQL(
+            "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_history_fts_AFTER_INSERT " +
+                "AFTER INSERT ON `history` BEGIN INSERT INTO `history_fts`(`docid`, `title`, `url`) " +
+                "VALUES (NEW.`rowid`, NEW.`title`, NEW.`url`); END",
+        )
+    }
+}
+
+val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `site_settings_new` (
+                `host` TEXT NOT NULL,
+                `adBlockEnabled` INTEGER NOT NULL,
+                `desktopMode` INTEGER,
+                `forceDark` INTEGER,
+                `externalAppAllowed` INTEGER NOT NULL,
+                `locationPolicy` TEXT NOT NULL,
+                `locationProfileId` INTEGER,
+                `cameraPermission` TEXT NOT NULL,
+                `microphonePermission` TEXT NOT NULL,
+                `notificationPermission` TEXT NOT NULL,
+                PRIMARY KEY(`host`)
+            )
+            """.trimIndent(),
+        )
+        db.execSQL(
+            """
+            INSERT INTO `site_settings_new` (
+                `host`, `adBlockEnabled`, `desktopMode`, `forceDark`, `externalAppAllowed`,
+                `locationPolicy`, `locationProfileId`, `cameraPermission`, `microphonePermission`,
+                `notificationPermission`
+            )
+            SELECT
+                `host`, `adBlockEnabled`, `desktopMode`, `forceDark`, `externalAppAllowed`,
+                `locationPolicy`, `locationProfileId`, 'Ask', 'Ask', 'Ask'
+            FROM `site_settings`
+            """.trimIndent(),
+        )
+        db.execSQL("DROP TABLE `site_settings`")
+        db.execSQL("ALTER TABLE `site_settings_new` RENAME TO `site_settings`")
+
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `proxy_subscriptions_new` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `name` TEXT NOT NULL,
+                `url` TEXT NOT NULL,
+                `updateIntervalHours` INTEGER NOT NULL,
+                `updateViaProxy` INTEGER NOT NULL,
+                `lastUpdatedAt` INTEGER NOT NULL,
+                `lastAttemptAt` INTEGER NOT NULL
+            )
+            """.trimIndent(),
+        )
+        db.execSQL(
+            """
+            INSERT INTO `proxy_subscriptions_new` (
+                `id`, `name`, `url`, `updateIntervalHours`, `updateViaProxy`,
+                `lastUpdatedAt`, `lastAttemptAt`
+            )
+            SELECT
+                `id`, `name`, `url`, `updateIntervalHours`, `updateViaProxy`,
+                `lastUpdatedAt`, 0
+            FROM `proxy_subscriptions`
+            """.trimIndent(),
+        )
+        db.execSQL("DROP TABLE `proxy_subscriptions`")
+        db.execSQL("ALTER TABLE `proxy_subscriptions_new` RENAME TO `proxy_subscriptions`")
     }
 }

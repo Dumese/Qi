@@ -1,20 +1,66 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.qi.android.application)
     alias(libs.plugins.qi.android.compose)
     alias(libs.plugins.qi.hilt)
 }
 
+val keystorePropertiesFile = rootProject.file("keystore.properties")
+val keystoreProperties = Properties().apply {
+    if (keystorePropertiesFile.exists()) {
+        keystorePropertiesFile.inputStream().use { load(it) }
+    }
+}
+
+fun releaseSecret(propertyName: String, environmentName: String): String? =
+    keystoreProperties.getProperty(propertyName)?.takeIf { it.isNotBlank() }
+        ?: providers.environmentVariable(environmentName).orNull?.takeIf { it.isNotBlank() }
+
+val releaseStorePath = releaseSecret("storeFile", "QI_RELEASE_STORE_FILE")
+val releaseStoreFile = releaseStorePath?.let { rawPath ->
+    rootProject.file(rawPath).takeIf { it.exists() } ?: file(rawPath)
+}
+val releaseStorePassword = releaseSecret("storePassword", "QI_RELEASE_STORE_PASSWORD")
+val releaseKeyAlias = releaseSecret("keyAlias", "QI_RELEASE_KEY_ALIAS")
+val releaseKeyPassword = releaseSecret("keyPassword", "QI_RELEASE_KEY_PASSWORD")
+val hasReleaseSigning = releaseStoreFile?.exists() == true &&
+    releaseStorePassword != null &&
+    releaseKeyAlias != null &&
+    releaseKeyPassword != null
+
+val appVersionCode = providers.gradleProperty("versionCode").orNull
+    ?.toIntOrNull()
+    ?.takeIf { it > 0 }
+    ?: providers.environmentVariable("VERSION_CODE").orNull?.toIntOrNull()?.takeIf { it > 0 }
+    ?: 1
+val appVersionName = providers.gradleProperty("versionName").orNull?.takeIf { it.isNotBlank() }
+    ?: providers.environmentVariable("VERSION_NAME").orNull?.takeIf { it.isNotBlank() }
+    ?: "0.1.0"
+
 android {
     namespace = "com.dumese.qi"
 
     defaultConfig {
         applicationId = "com.dumese.qi"
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = requireNotNull(releaseStoreFile)
+                storePassword = requireNotNull(releaseStorePassword)
+                keyAlias = requireNotNull(releaseKeyAlias)
+                keyPassword = requireNotNull(releaseKeyPassword)
+            }
+        }
     }
 
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("release")
             optimization {
                 enable = true
             }

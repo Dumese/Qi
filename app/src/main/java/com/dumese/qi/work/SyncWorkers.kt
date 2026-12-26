@@ -72,18 +72,21 @@ class ProxySubscriptionUpdateWorker(
             val subs = deps.proxyRepository().getSubscriptions()
             subs.forEach { sub ->
                 val intervalMs = sub.updateIntervalHours.coerceAtLeast(1) * 3_600_000L
-                if (now - sub.lastUpdatedAt < intervalMs) return@forEach
+                val lastActivityAt = maxOf(sub.lastUpdatedAt, sub.lastAttemptAt)
+                if (now - lastActivityAt < intervalMs) return@forEach
                 val client = if (sub.updateViaProxy) deps.okHttpClient() else OkHttpClient()
+                var updatedAt: Long? = null
                 runCatching {
                     client.newCall(Request.Builder().url(sub.url).build()).execute().use { resp ->
                         if (!resp.isSuccessful) return@use
                         val parsed = ProxyShareLinkParser.parseSubscription(resp.body.string())
                         if (parsed.isNotEmpty()) {
                             deps.proxyRepository().replaceSubscriptionNodes(sub.id, parsed)
+                            updatedAt = now
                         }
-                        deps.proxyRepository().updateSubscription(sub.copy(lastUpdatedAt = now))
                     }
                 }
+                deps.proxyRepository().recordSubscriptionRefresh(sub.id, now, updatedAt)
             }
             Result.success()
         }.getOrElse {

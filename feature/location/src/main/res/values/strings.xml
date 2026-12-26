@@ -10,6 +10,7 @@
     <string name="location_timezone_hint">Time zone (optional, e.g. Asia/Tokyo)</string>
     <string name="location_locale_hint">Locale (optional, e.g. ja-JP)</string>
     <string name="location_invalid_coords">Invalid coordinates</string>
+    <string name="location_invalid_profile">Invalid accuracy, altitude, time zone, or locale</string>
     <string name="location_save">Save</string>
     <string name="location_cancel">Cancel</string>
     <string name="location_tianditu_key">Tianditu API Key (optional)</string>

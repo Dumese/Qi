@@ -42,7 +42,7 @@ object CoordinateParser {
             return validLatLng(lat, lng)
         }
 
-        DMS_REGEX.find(text)?.let { m ->
+        DMS_REGEX.matchEntire(text)?.let { m ->
             val latDeg = m.groupValues[1].toDoubleOrNull() ?: return null
             val latMin = m.groupValues[2].toDoubleOrNull() ?: 0.0
             val latSec = m.groupValues[3].toDoubleOrNull() ?: 0.0
@@ -51,6 +51,11 @@ object CoordinateParser {
             val lngMin = m.groupValues[6].toDoubleOrNull() ?: 0.0
             val lngSec = m.groupValues[7].toDoubleOrNull() ?: 0.0
             val lngDir = m.groupValues[8].uppercase()
+            if (latMin < 0.0 || latMin >= 60.0 || latSec < 0.0 || latSec >= 60.0 ||
+                lngMin < 0.0 || lngMin >= 60.0 || lngSec < 0.0 || lngSec >= 60.0
+            ) {
+                return null
+            }
             val lat = (latDeg + latMin / 60.0 + latSec / 3600.0) * if (latDir == "S") -1.0 else 1.0
             val lng = (lngDeg + lngMin / 60.0 + lngSec / 3600.0) * if (lngDir == "W") -1.0 else 1.0
             return validLatLng(lat, lng)
@@ -60,7 +65,11 @@ object CoordinateParser {
     }
 
     private fun validLatLng(lat: Double, lng: Double): LatLng? {
-        return if (lat in -90.0..90.0 && lng in -180.0..180.0) LatLng(lat, lng) else null
+        return if (lat.isFinite() && lng.isFinite() && lat in -90.0..90.0 && lng in -180.0..180.0) {
+            LatLng(lat, lng)
+        } else {
+            null
+        }
     }
 }
 

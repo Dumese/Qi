@@ -137,6 +137,7 @@ class MapPickerViewModel @Inject constructor(
 
     private var searchJob: Job? = null
     private var geocodeJob: Job? = null
+    private var geocodeGeneration = 0L
 
     fun search(query: String, key: String, mapBound: String) {
         searchJob?.cancel()
@@ -188,9 +189,23 @@ class MapPickerViewModel @Inject constructor(
         _searchEmpty.value = false
     }
 
-    fun reverseGeocode(lat: Double, lng: Double, key: String) {
-        if (key.isBlank()) return
+    fun clearResolvedLocation() {
+        geocodeGeneration++
         geocodeJob?.cancel()
+        geocodeJob = null
+        _addressText.value = ""
+        _recommendedTz.value = ""
+    }
+
+    fun reverseGeocode(lat: Double, lng: Double, key: String) {
+        val generation = ++geocodeGeneration
+        geocodeJob?.cancel()
+        _addressText.value = ""
+        _recommendedTz.value = ""
+        if (key.isBlank()) {
+            geocodeJob = null
+            return
+        }
         geocodeJob = viewModelScope.launch {
             delay(350L)
             val res = withContext(ioDispatcher) {
@@ -206,9 +221,13 @@ class MapPickerViewModel @Inject constructor(
                     }
                 }.getOrNull()
             }
+            if (generation != geocodeGeneration) return@launch
             if (res != null) {
                 _addressText.value = res.formattedAddress
                 _recommendedTz.value = res.recommendedTimeZone
+            } else {
+                _addressText.value = ""
+                _recommendedTz.value = ""
             }
         }
     }
@@ -299,6 +318,7 @@ internal fun MapPickerRoute(
             if (res == SnackbarResult.ActionPerformed) {
                 centerLat = parsed.latitude
                 centerLng = parsed.longitude
+                viewModel.clearResolvedLocation()
                 mapRef?.animateCamera(
                     CameraUpdateFactory.newLatLngZoom(LatLng(parsed.latitude, parsed.longitude), 15.0),
                 )
@@ -426,7 +446,10 @@ internal fun MapPickerRoute(
                                 .target(LatLng(centerLat, centerLng))
                                 .zoom(12.0)
                                 .build()
-                            map.addOnCameraMoveStartedListener { isDragging = true }
+                            map.addOnCameraMoveStartedListener {
+                                isDragging = true
+                                viewModel.clearResolvedLocation()
+                            }
                             map.addOnCameraIdleListener {
                                 isDragging = false
                                 val target = map.cameraPosition.target ?: return@addOnCameraIdleListener

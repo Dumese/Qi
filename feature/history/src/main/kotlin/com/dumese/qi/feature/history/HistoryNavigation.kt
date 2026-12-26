@@ -159,7 +159,7 @@ class HistoryViewModel @Inject constructor(
     private val searchQuery = MutableStateFlow("")
     private val isSearching = MutableStateFlow(false)
 
-    // 搜索态走 Room FTS 全表检索，避免仅在最近 500 条内存中过滤
+    // 搜索态走 Room FTS 全表检索；非搜索态展示完整历史，不做静默截断
     private val entriesFlow = combine(
         searchQuery.debounce(150L),
         isSearching,

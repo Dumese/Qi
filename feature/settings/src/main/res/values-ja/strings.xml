@@ -62,6 +62,12 @@
     <string name="settings_site_force_dark">強制ダークモード</string>
     <string name="settings_site_allow_external_apps">外部アプリを常に許可</string>
     <string name="settings_site_location_policy">位置情報ポリシー</string>
+    <string name="settings_site_camera_permission">カメラの権限</string>
+    <string name="settings_site_microphone_permission">マイクの権限</string>
+    <string name="settings_site_notification_permission">通知の権限</string>
+    <string name="settings_permission_ask">毎回確認</string>
+    <string name="settings_permission_allow">許可</string>
+    <string name="settings_permission_deny">拒否</string>
     <string name="settings_filter_name">名前</string>
     <string name="settings_filter_url">URL</string>
     <string name="settings_save">保存</string>
@@ -74,6 +80,7 @@
     <string name="settings_range_all">全期間</string>
     <string name="settings_clear_cookies_all_time_note">注意: Cookie とキャッシュは全期間のデータが消去されます。</string>
     <string name="settings_data_cleared">閲覧データを消去しました</string>
+    <string name="settings_clear_failed">データの消去に失敗しました: %1$s</string>
     <string name="settings_bookmarks_imported_count">%1$d 件のブックマークを読み込みました</string>
     <string name="settings_backup_error">操作に失敗しました: %1$s</string>
     <string name="settings_backup_invalid">バックアップファイルの形式が無効です</string>

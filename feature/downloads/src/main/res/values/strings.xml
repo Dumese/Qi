@@ -8,8 +8,11 @@
     <string name="downloads_cancel">Cancel</string>
     <string name="downloads_tab_active">Active %1$d</string>
     <string name="downloads_tab_completed">Completed</string>
+    <string name="downloads_tab_cancelled">Cancelled</string>
+    <string name="downloads_tab_cancelled_count">Cancelled %1$d</string>
     <string name="downloads_empty_active">No active downloads</string>
     <string name="downloads_empty_completed">No completed downloads</string>
+    <string name="downloads_empty_cancelled">No cancelled downloads</string>
     <string name="downloads_pause">Pause</string>
     <string name="downloads_resume">Resume</string>
     <string name="downloads_retry">Retry</string>
@@ -25,6 +28,7 @@
     <string name="downloads_status_paused">Paused</string>
     <string name="downloads_status_merging">Merging…</string>
     <string name="downloads_status_failed">Failed</string>
+    <string name="downloads_status_cancelled">Cancelled</string>
     <string name="downloads_non_resumable">Non-resumable</string>
     <string name="downloads_search">Search downloads</string>
     <string name="downloads_search_hint">Search file name or URL</string>

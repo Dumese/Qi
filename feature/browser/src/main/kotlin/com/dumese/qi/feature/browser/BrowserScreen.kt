@@ -40,6 +40,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -74,9 +75,15 @@ import com.dumese.qi.core.browser.BackHistoryItem
 import com.dumese.qi.core.browser.BrowserRequest
 import com.dumese.qi.core.common.url.UrlResolver
 import com.dumese.qi.core.designsystem.theme.QiTheme
+import com.dumese.qi.core.model.PermissionPolicy
 import com.dumese.qi.core.model.SearchEngine
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
+
+private data class RuntimePermissionRequest(
+    val permissions: Array<String>,
+    val onResult: (Boolean) -> Unit,
+)
 
 @Composable
 internal fun BrowserRoute(
@@ -144,13 +151,15 @@ internal fun BrowserRoute(
     }
 
     // Pending UI requests from WebView
-    var pendingExternalApp by remember { mutableStateOf<BrowserRequest.ExternalApp?>(null) }
-    var pendingLongPress by remember { mutableStateOf<BrowserRequest.LongPress?>(null) }
-    var pendingWebPermission by remember { mutableStateOf<BrowserRequest.WebPermission?>(null) }
-    var pendingGeolocation by remember { mutableStateOf<BrowserRequest.Geolocation?>(null) }
-    var pendingDownload by remember { mutableStateOf<BrowserRequest.Download?>(null) }
+    val pendingExternalApps = remember { mutableStateListOf<BrowserRequest.ExternalApp>() }
+    val pendingLongPresses = remember { mutableStateListOf<BrowserRequest.LongPress>() }
+    val pendingWebPermissions = remember { mutableStateListOf<BrowserRequest.WebPermission>() }
+    val pendingGeolocations = remember { mutableStateListOf<BrowserRequest.Geolocation>() }
+    val pendingDownloads = remember { mutableStateListOf<BrowserRequest.Download>() }
     var activeFileCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
-    var pendingRuntimePermissionAction by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
+    val pendingRuntimePermissions = remember { mutableStateListOf<RuntimePermissionRequest>() }
+    var currentRuntimePermissionRequest by remember { mutableStateOf<RuntimePermissionRequest?>(null) }
+    var runtimePermissionInFlight by remember { mutableStateOf(false) }
 
     val fileChooserLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult(),
@@ -164,13 +173,55 @@ internal fun BrowserRoute(
     val runtimePermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions(),
     ) { grants ->
+        val request = currentRuntimePermissionRequest
+        currentRuntimePermissionRequest = null
+        runtimePermissionInFlight = false
         val allGranted = grants.values.isNotEmpty() && grants.values.all { it }
-        pendingRuntimePermissionAction?.invoke(allGranted)
-        pendingRuntimePermissionAction = null
+        request?.onResult?.invoke(allGranted)
+    }
+
+    LaunchedEffect(pendingRuntimePermissions.size, runtimePermissionInFlight) {
+        if (!runtimePermissionInFlight && pendingRuntimePermissions.isNotEmpty()) {
+            val request = pendingRuntimePermissions.removeAt(0)
+            currentRuntimePermissionRequest = request
+            runtimePermissionInFlight = true
+            try {
+                runtimePermissionLauncher.launch(request.permissions)
+            } catch (_: Exception) {
+                currentRuntimePermissionRequest = null
+                runtimePermissionInFlight = false
+                request.onResult(false)
+            }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            val runtimeRequest = currentRuntimePermissionRequest
+            currentRuntimePermissionRequest = null
+            runtimePermissionInFlight = false
+            pendingRuntimePermissions.forEach { queued ->
+                runCatching { queued.onResult(false) }
+            }
+            pendingRuntimePermissions.clear()
+            runtimeRequest?.onResult?.let { runCatching { it(false) } }
+            pendingExternalApps.clear()
+            pendingLongPresses.clear()
+            pendingWebPermissions.forEach { runCatching { it.request.deny() } }
+            pendingWebPermissions.clear()
+            pendingGeolocations.forEach {
+                runCatching { it.callback.invoke(it.origin, false, false) }
+            }
+            pendingGeolocations.clear()
+            pendingDownloads.clear()
+            activeFileCallback?.onReceiveValue(null)
+            activeFileCallback = null
+        }
     }
 
     val downloadStartedMessage = stringResource(R.string.browser_download_started)
     val downloadViewAction = stringResource(R.string.browser_download_view)
+    val exitCleanupFailedFmt = stringResource(R.string.browser_exit_cleanup_failed)
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -181,10 +232,10 @@ internal fun BrowserRoute(
     LaunchedEffect(viewModel) {
         viewModel.requests.collect { req ->
             when (req) {
-                is BrowserRequest.ExternalApp -> pendingExternalApp = req
-                is BrowserRequest.LongPress -> pendingLongPress = req
-                is BrowserRequest.WebPermission -> pendingWebPermission = req
-                is BrowserRequest.Geolocation -> pendingGeolocation = req
+                is BrowserRequest.ExternalApp -> pendingExternalApps.add(req)
+                is BrowserRequest.LongPress -> pendingLongPresses.add(req)
+                is BrowserRequest.WebPermission -> pendingWebPermissions.add(req)
+                is BrowserRequest.Geolocation -> pendingGeolocations.add(req)
                 is BrowserRequest.FileChooser -> {
                     activeFileCallback?.onReceiveValue(null)
                     activeFileCallback = req.filePathCallback
@@ -196,7 +247,7 @@ internal fun BrowserRoute(
                     }
                 }
                 is BrowserRequest.Download -> {
-                    pendingDownload = req
+                    pendingDownloads.add(req)
                 }
                 is BrowserRequest.Message -> {
                     scope.launch {
@@ -453,83 +504,103 @@ internal fun BrowserRoute(
                 }
             },
             onExitApp = {
-                viewModel.exitApp { activity?.finishAffinity() }
+                viewModel.closeMenu()
+                viewModel.exitApp(
+                    onFinish = { activity?.finishAffinity() },
+                    onError = { error ->
+                        scope.launch {
+                            snackbarHostState.showSnackbar(
+                                exitCleanupFailedFmt.format(
+                                    error.message ?: error.javaClass.simpleName,
+                                ),
+                            )
+                        }
+                    },
+                )
             },
         )
 
-        pendingExternalApp?.let { ext ->
+        pendingExternalApps.firstOrNull()?.let { ext ->
             ExternalAppDialog(
                 request = ext,
                 onAllow = { alwaysAllow ->
-                    if (alwaysAllow && ext.host.isNotBlank()) {
+                    if (alwaysAllow && ext.allowRemember && ext.host.isNotBlank()) {
                         viewModel.allowExternalAppForHost(ext.host)
                     }
-                    pendingExternalApp = null
+                    pendingExternalApps.removeFirstOrNull()
                     try {
                         context.startActivity(ext.intent)
                     } catch (_: Exception) {
                         // Ignore if app vanished
                     }
                 },
-                onDismiss = { pendingExternalApp = null },
+                onDismiss = { pendingExternalApps.removeFirstOrNull() },
             )
         }
 
-        pendingLongPress?.let { lp ->
+        pendingLongPresses.firstOrNull()?.let { lp ->
             LongPressSheet(
                 request = lp,
                 onOpenInNewTab = { url, isIncognito ->
-                    pendingLongPress = null
+                    pendingLongPresses.removeFirstOrNull()
                     viewModel.openUrlInNewTab(url, isIncognito = isIncognito)
                 },
                 onCopyUrl = { url ->
-                    pendingLongPress = null
+                    pendingLongPresses.removeFirstOrNull()
                     copyUrl(url)
                 },
                 onShareUrl = { url ->
-                    pendingLongPress = null
+                    pendingLongPresses.removeFirstOrNull()
                     shareUrl(url, "")
                 },
                 onDownload = { url, isIncognito ->
-                    pendingLongPress = null
+                    pendingLongPresses.removeFirstOrNull()
                     viewModel.enqueueSimpleDownload(url, isIncognito) {
                         scope.launch { snackbarHostState.showSnackbar(downloadStartedMessage) }
                     }
                 },
-                onDismiss = { pendingLongPress = null },
+                onDismiss = { pendingLongPresses.removeFirstOrNull() },
             )
         }
 
-        pendingWebPermission?.let { perm ->
+        pendingWebPermissions.firstOrNull()?.let { perm ->
             WebPermissionDialog(
                 permission = perm,
-                onAllow = { androidPermissions ->
-                    pendingWebPermission = null
+                onAllow = { androidPermissions, alwaysAllow ->
+                    pendingWebPermissions.removeFirstOrNull()
+                    if (alwaysAllow) {
+                        viewModel.updatePermissionPolicy(
+                            origin = perm.origin,
+                            resources = perm.resources,
+                            policy = PermissionPolicy.Allow,
+                        )
+                    }
                     val missing = androidPermissions.filter {
                         ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
                     }
                     if (missing.isEmpty()) {
                         perm.request.grant(perm.resources.toTypedArray())
                     } else {
-                        pendingRuntimePermissionAction = { granted ->
-                            if (granted) perm.request.grant(perm.resources.toTypedArray())
-                            else perm.request.deny()
-                        }
-                        runtimePermissionLauncher.launch(missing.toTypedArray())
+                        pendingRuntimePermissions.add(
+                            RuntimePermissionRequest(missing.toTypedArray()) { granted ->
+                                if (granted) perm.request.grant(perm.resources.toTypedArray())
+                                else perm.request.deny()
+                            },
+                        )
                     }
                 },
                 onDeny = {
                     perm.request.deny()
-                    pendingWebPermission = null
+                    pendingWebPermissions.removeFirstOrNull()
                 },
             )
         }
 
-        pendingGeolocation?.let { geo ->
+        pendingGeolocations.firstOrNull()?.let { geo ->
             GeolocationDialog(
                 request = geo,
                 onAllow = {
-                    pendingGeolocation = null
+                    pendingGeolocations.removeFirstOrNull()
                     val fineGranted = ContextCompat.checkSelfPermission(
                         context,
                         Manifest.permission.ACCESS_FINE_LOCATION,
@@ -541,30 +612,31 @@ internal fun BrowserRoute(
                     if (fineGranted || coarseGranted) {
                         geo.callback.invoke(geo.origin, true, false)
                     } else {
-                        pendingRuntimePermissionAction = { granted ->
-                            geo.callback.invoke(geo.origin, granted, false)
-                        }
-                        runtimePermissionLauncher.launch(
-                            arrayOf(
-                                Manifest.permission.ACCESS_FINE_LOCATION,
-                                Manifest.permission.ACCESS_COARSE_LOCATION,
-                            ),
+                        pendingRuntimePermissions.add(
+                            RuntimePermissionRequest(
+                                arrayOf(
+                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                                ),
+                            ) { granted ->
+                                geo.callback.invoke(geo.origin, granted, false)
+                            },
                         )
                     }
                 },
                 onDeny = {
                     geo.callback.invoke(geo.origin, false, false)
-                    pendingGeolocation = null
+                    pendingGeolocations.removeFirstOrNull()
                 },
             )
         }
 
-        pendingDownload?.let { dl ->
+        pendingDownloads.firstOrNull()?.let { dl ->
             NewDownloadDialog(
                 request = dl,
                 defaultThreads = uiState.downloadThreads,
                 onStart = { name, threads ->
-                    pendingDownload = null
+                    pendingDownloads.removeFirstOrNull()
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                         ContextCompat.checkSelfPermission(
                             context,
@@ -585,7 +657,7 @@ internal fun BrowserRoute(
                         }
                     }
                 },
-                onDismiss = { pendingDownload = null },
+                onDismiss = { pendingDownloads.removeFirstOrNull() },
             )
         }
     }

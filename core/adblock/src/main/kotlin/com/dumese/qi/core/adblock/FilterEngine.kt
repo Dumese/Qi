@@ -128,15 +128,21 @@ data class ParsedNetworkRule(
 }
 
 class FilterEngine(rules: Iterable<String>) {
+    private data class CosmeticRule(
+        val selector: String,
+        val excludeDomains: Set<String>,
+    )
+
     private val domainBlockMap = HashMap<String, MutableList<ParsedNetworkRule>>()
     private val domainAllowMap = HashMap<String, MutableList<ParsedNetworkRule>>()
     private val tokenBlockMap = HashMap<String, MutableList<ParsedNetworkRule>>()
     private val tokenAllowMap = HashMap<String, MutableList<ParsedNetworkRule>>()
     private val regexBlockList = ArrayList<ParsedNetworkRule>()
     private val regexAllowList = ArrayList<ParsedNetworkRule>()
-    private val genericHideSelectors = ArrayList<String>()
-    private val domainHideSelectors = HashMap<String, MutableList<String>>()
-    private val domainUnhideSelectors = HashMap<String, MutableList<String>>()
+    private val genericHideRules = ArrayList<CosmeticRule>()
+    private val genericUnhideRules = ArrayList<CosmeticRule>()
+    private val domainHideRules = HashMap<String, MutableList<CosmeticRule>>()
+    private val domainUnhideRules = HashMap<String, MutableList<CosmeticRule>>()
 
     val ruleCount: Int
 
@@ -180,24 +186,46 @@ class FilterEngine(rules: Iterable<String>) {
     fun buildCosmeticCss(pageUrl: String): String {
         val pageHost = extractHost(pageUrl.lowercase())
         val unhidden = mutableSetOf<String>()
-        val selectors = LinkedHashSet<String>()
+        genericUnhideRules.forEach { rule ->
+            if (rule.excludeDomains.none { pageHost.isNotEmpty() && matchesDomainRule(pageHost, it) }) {
+                unhidden.add(rule.selector)
+            }
+        }
         if (pageHost.isNotEmpty()) {
             forEachHostSuffix(pageHost) { suffix ->
-                domainUnhideSelectors[suffix]?.let { unhidden.addAll(it) }
-            }
-            forEachHostSuffix(pageHost) { suffix ->
-                domainHideSelectors[suffix]?.forEach { sel ->
-                    if (sel !in unhidden) selectors.add(sel)
+                domainUnhideRules[suffix]?.forEach { rule ->
+                    if (rule.excludeDomains.none { matchesDomainRule(pageHost, it) }) {
+                        unhidden.add(rule.selector)
+                    }
                 }
             }
         }
-        for (sel in genericHideSelectors) {
-            if (sel !in unhidden) selectors.add(sel)
+        val selectors = LinkedHashSet<String>()
+        if (pageHost.isNotEmpty()) {
+            forEachHostSuffix(pageHost) { suffix ->
+                domainHideRules[suffix]?.forEach { rule ->
+                    if (rule.selector !in unhidden &&
+                        rule.excludeDomains.none { matchesDomainRule(pageHost, it) }
+                    ) {
+                        selectors.add(rule.selector)
+                    }
+                }
+            }
+        }
+        for (rule in genericHideRules) {
+            if (rule.excludeDomains.none { pageHost.isNotEmpty() && matchesDomainRule(pageHost, it) } &&
+                rule.selector !in unhidden
+            ) {
+                selectors.add(rule.selector)
+            }
             if (selectors.size >= 400) break
         }
         if (selectors.isEmpty()) return ""
         return "${selectors.joinToString(",")}{display:none!important;}"
     }
+
+    private fun matchesDomainRule(host: String, domain: String): Boolean =
+        host == domain || host.endsWith(".$domain")
 
     private fun matchesIndexed(
         domainMap: Map<String, List<ParsedNetworkRule>>,
@@ -239,13 +267,14 @@ class FilterEngine(rules: Iterable<String>) {
     private fun parseCosmeticRule(line: String): Boolean {
         val unhideIdx = line.indexOf("#@#")
         if (unhideIdx >= 0) {
-            val domains = line.substring(0, unhideIdx).split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+            val domainPart = line.substring(0, unhideIdx).trim()
             val selector = line.substring(unhideIdx + 3).trim()
-            if (selector.isNotEmpty()) {
-                domains.forEach { d ->
-                    domainUnhideSelectors.getOrPut(d) { mutableListOf() }.add(selector)
-                }
-            }
+            if (selector.isEmpty()) return true
+            indexCosmeticRule(
+                domainPart = domainPart,
+                selector = selector,
+                isException = true,
+            )
             return true
         }
         val hideIdx = line.indexOf("##")
@@ -253,17 +282,46 @@ class FilterEngine(rules: Iterable<String>) {
             val domainPart = line.substring(0, hideIdx).trim()
             val selector = line.substring(hideIdx + 2).trim()
             if (selector.isEmpty()) return true
-            if (domainPart.isEmpty()) {
-                genericHideSelectors.add(selector)
-            } else {
-                domainPart.split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() && !it.startsWith('~') }
-                    .forEach { d ->
-                        domainHideSelectors.getOrPut(d) { mutableListOf() }.add(selector)
-                    }
-            }
+            indexCosmeticRule(
+                domainPart = domainPart,
+                selector = selector,
+                isException = false,
+            )
             return true
         }
         return false
+    }
+
+    private fun indexCosmeticRule(
+        domainPart: String,
+        selector: String,
+        isException: Boolean,
+    ) {
+        val includeDomains = LinkedHashSet<String>()
+        val excludeDomains = LinkedHashSet<String>()
+        if (domainPart.isNotEmpty()) {
+            domainPart.split(',').forEach { rawDomain ->
+                val token = rawDomain.trim().lowercase()
+                if (token.isEmpty()) return@forEach
+                if (token.startsWith('~')) {
+                    token.substring(1).takeIf { it.isNotEmpty() }?.let(excludeDomains::add)
+                } else {
+                    includeDomains.add(token)
+                }
+            }
+        }
+        if (domainPart.isNotEmpty() && includeDomains.isEmpty() && excludeDomains.isEmpty()) return
+
+        val rule = CosmeticRule(selector = selector, excludeDomains = excludeDomains)
+        val genericRules = if (isException) genericUnhideRules else genericHideRules
+        val domainRules = if (isException) domainUnhideRules else domainHideRules
+        if (includeDomains.isEmpty()) {
+            genericRules.add(rule)
+        } else {
+            includeDomains.forEach { domain ->
+                domainRules.getOrPut(domain) { mutableListOf() }.add(rule)
+            }
+        }
     }
 
     private fun parseNetworkRule(line: String): ParsedNetworkRule? {

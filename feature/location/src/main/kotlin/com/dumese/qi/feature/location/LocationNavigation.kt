@@ -71,6 +71,7 @@ import com.dumese.qi.core.data.repository.LocationProfileRepository
 import com.dumese.qi.core.data.repository.UserSettingsRepository
 import com.dumese.qi.core.location.CoordinateParser
 import com.dumese.qi.core.location.LocationSpoofer
+import com.dumese.qi.core.location.LocationProfileValidator
 import com.dumese.qi.core.model.LocationProfile
 import com.dumese.qi.core.ui.component.ChromePopupMenu
 import com.dumese.qi.core.ui.component.ChromePopupMenuItem
@@ -199,6 +200,7 @@ class LocationViewModel @Inject constructor(
     }
 
     fun saveProfile(profile: LocationProfile) {
+        if (!LocationProfileValidator.isValid(profile)) return
         viewModelScope.launch {
             val id = locationRepo.save(profile)
             if (uiState.value.activeProfileId == null) {
@@ -250,6 +252,7 @@ internal fun LocationRoute(
     var isCreatingNew by remember { mutableStateOf(false) }
 
     val invalidCoordText = stringResource(R.string.location_invalid_coords)
+    val invalidProfileText = stringResource(R.string.location_invalid_profile)
     val keySavedText = stringResource(R.string.location_key_saved)
     val deletedText = stringResource(R.string.location_deleted)
     val undoText = stringResource(R.string.location_undo)
@@ -499,6 +502,7 @@ internal fun LocationRoute(
         var altitude by remember(initial) { mutableStateOf(initial.altitude.toString()) }
         var timeZone by remember(initial) { mutableStateOf(initial.timeZone) }
         var locale by remember(initial) { mutableStateOf(initial.locale) }
+        var formError by remember(initial) { mutableStateOf<String?>(null) }
 
         AlertDialog(
             onDismissRequest = { editingProfile = null },
@@ -523,7 +527,10 @@ internal fun LocationRoute(
                     )
                     OutlinedTextField(
                         value = coords,
-                        onValueChange = { coords = it },
+                        onValueChange = {
+                            coords = it
+                            formError = null
+                        },
                         label = { Text(stringResource(R.string.location_coords_hint)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
@@ -531,14 +538,20 @@ internal fun LocationRoute(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = accuracy,
-                            onValueChange = { accuracy = it },
+                            onValueChange = {
+                                accuracy = it
+                                formError = null
+                            },
                             label = { Text(stringResource(R.string.location_accuracy_m)) },
                             singleLine = true,
                             modifier = Modifier.weight(1f),
                         )
                         OutlinedTextField(
                             value = altitude,
-                            onValueChange = { altitude = it },
+                            onValueChange = {
+                                altitude = it
+                                formError = null
+                            },
                             label = { Text(stringResource(R.string.location_altitude_m)) },
                             singleLine = true,
                             modifier = Modifier.weight(1f),
@@ -546,18 +559,31 @@ internal fun LocationRoute(
                     }
                     OutlinedTextField(
                         value = timeZone,
-                        onValueChange = { timeZone = it },
+                        onValueChange = {
+                            timeZone = it
+                            formError = null
+                        },
                         label = { Text(stringResource(R.string.location_timezone_hint)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     OutlinedTextField(
                         value = locale,
-                        onValueChange = { locale = it },
+                        onValueChange = {
+                            locale = it
+                            formError = null
+                        },
                         label = { Text(stringResource(R.string.location_locale_hint)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    formError?.let { error ->
+                        Text(
+                            text = error,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                 }
             },
             confirmButton = {
@@ -565,21 +591,33 @@ internal fun LocationRoute(
                     onClick = {
                         val parsed = CoordinateParser.parse(coords)
                         if (parsed == null) {
-                            scope.launch { snackbarHostState.showSnackbar(invalidCoordText) }
+                            formError = invalidCoordText
                         } else {
-                            viewModel.saveProfile(
-                                initial.copy(
-                                    id = if (isCreatingNew) 0 else initial.id,
-                                    name = name.trim().ifBlank { "%.4f, %.4f".format(parsed.latitude, parsed.longitude) },
-                                    latitude = parsed.latitude,
-                                    longitude = parsed.longitude,
-                                    accuracy = accuracy.toFloatOrNull()?.takeIf { it > 0f } ?: 15f,
-                                    altitude = altitude.toDoubleOrNull() ?: 0.0,
-                                    timeZone = timeZone.trim(),
-                                    locale = locale.trim(),
-                                ),
-                            )
-                            editingProfile = null
+                            val parsedAccuracy = LocationProfileValidator.parseAccuracy(accuracy)
+                            val parsedAltitude = LocationProfileValidator.parseAltitude(altitude)
+                            val normalizedTimeZone = LocationProfileValidator.normalizeTimeZone(timeZone)
+                            val normalizedLocale = LocationProfileValidator.normalizeLocale(locale)
+                            if (parsedAccuracy == null || parsedAltitude == null ||
+                                normalizedTimeZone == null || normalizedLocale == null
+                            ) {
+                                formError = invalidProfileText
+                            } else {
+                                viewModel.saveProfile(
+                                    initial.copy(
+                                        id = if (isCreatingNew) 0 else initial.id,
+                                        name = name.trim().ifBlank {
+                                            "%.4f, %.4f".format(parsed.latitude, parsed.longitude)
+                                        },
+                                        latitude = parsed.latitude,
+                                        longitude = parsed.longitude,
+                                        accuracy = parsedAccuracy,
+                                        altitude = parsedAltitude,
+                                        timeZone = normalizedTimeZone,
+                                        locale = normalizedLocale,
+                                    ),
+                                )
+                                editingProfile = null
+                            }
                         }
                     },
                 ) {

@@ -71,6 +71,7 @@ internal fun ActiveDownloadCard(
     onRetry: () -> Unit,
     onCancel: () -> Unit,
     onCopyUrl: () -> Unit,
+    onDelete: () -> Unit,
 ) {
     var showMenu by remember { mutableStateOf(false) }
     val shape = chromeCardShape(position)
@@ -130,14 +131,22 @@ internal fun ActiveDownloadCard(
                             }
                         }
                     }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    if (task.totalBytes > 0L && task.status != DownloadStatus.Merging) {
-                        LinearProgressIndicator(
-                            progress = { task.progressFraction },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    } else {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    if (task.status != DownloadStatus.Cancelled) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        if (task.totalBytes > 0L) {
+                            LinearProgressIndicator(
+                                progress = { task.progressFraction },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        } else if (task.status in setOf(
+                                DownloadStatus.Queued,
+                                DownloadStatus.Running,
+                                DownloadStatus.Merging,
+                                DownloadStatus.Paused,
+                            )
+                        ) {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     val statusLabel = when (task.status) {
@@ -146,6 +155,7 @@ internal fun ActiveDownloadCard(
                         DownloadStatus.Paused -> stringResource(R.string.downloads_status_paused)
                         DownloadStatus.Merging -> stringResource(R.string.downloads_status_merging)
                         DownloadStatus.Failed -> stringResource(R.string.downloads_status_failed)
+                        DownloadStatus.Cancelled -> stringResource(R.string.downloads_status_cancelled)
                         else -> task.status.name
                     }
                     val sizeLine = buildString {
@@ -189,7 +199,7 @@ internal fun ActiveDownloadCard(
                             contentDescription = stringResource(R.string.downloads_resume),
                         )
                     }
-                    DownloadStatus.Failed -> IconButton(onClick = onRetry) {
+                    DownloadStatus.Failed, DownloadStatus.Cancelled -> IconButton(onClick = onRetry) {
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
                             contentDescription = stringResource(R.string.downloads_retry),
@@ -218,7 +228,12 @@ internal fun ActiveDownloadCard(
                                 onCopyUrl()
                             },
                         )
-                        if (task.status != DownloadStatus.Merging) {
+                        if (task.status in setOf(
+                                DownloadStatus.Queued,
+                                DownloadStatus.Running,
+                                DownloadStatus.Paused,
+                            )
+                        ) {
                             ChromePopupMenuItem(
                                 text = stringResource(R.string.downloads_cancel_task),
                                 leadingIcon = Icons.Rounded.Cancel,
@@ -229,6 +244,15 @@ internal fun ActiveDownloadCard(
                                 },
                             )
                         }
+                        ChromePopupMenuItem(
+                            text = stringResource(R.string.downloads_delete),
+                            leadingIcon = Icons.Rounded.Delete,
+                            tint = MaterialTheme.colorScheme.error,
+                            onClick = {
+                                showMenu = false
+                                onDelete()
+                            },
+                        )
                     }
                 }
             }

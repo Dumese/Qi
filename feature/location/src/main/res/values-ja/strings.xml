@@ -10,6 +10,7 @@
     <string name="location_timezone_hint">タイムゾーン（任意、例: Asia/Tokyo）</string>
     <string name="location_locale_hint">言語（任意、例: ja-JP）</string>
     <string name="location_invalid_coords">無効な座標です</string>
+    <string name="location_invalid_profile">精度・標高・タイムゾーン・言語の値が無効です</string>
     <string name="location_save">保存</string>
     <string name="location_cancel">キャンセル</string>
     <string name="location_tianditu_key">Tianditu API Key（任意）</string>

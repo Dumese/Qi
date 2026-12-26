@@ -4,6 +4,7 @@ import android.graphics.Color
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.Message
 import android.os.Parcel
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -13,14 +14,10 @@ import androidx.webkit.ServiceWorkerControllerCompat
 import androidx.webkit.WebViewFeature
 import com.dumese.qi.core.adblock.AdBlockEngine
 import com.dumese.qi.core.adblock.AdResourceType
-import com.dumese.qi.core.sniffer.ResourceSniffer
 import java.io.ByteArrayInputStream
 
 internal fun installServiceWorkerInterceptor(
     adBlockEngine: AdBlockEngine,
-    resourceSniffer: ResourceSniffer,
-    activeTabProvider: () -> TabState,
-    onBlocked: (tabId: String) -> Unit,
 ) {
     if (!WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_BASIC_USAGE) ||
         !WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_SHOULD_INTERCEPT_REQUEST)
@@ -36,22 +33,22 @@ internal fun installServiceWorkerInterceptor(
                     if (url.isEmpty() || (!url.startsWith("http://") && !url.startsWith("https://"))) {
                         return null
                     }
-                    val activeState = activeTabProvider()
-                    val accept = request.requestHeaders?.get("Accept")
-                        ?: request.requestHeaders?.get("accept")
-                        ?: ""
-                    if (adBlockEngine.shouldBlock(url, activeState.url, AdResourceType.Other)) {
-                        onBlocked(activeState.id)
+                    val headers = request.requestHeaders.orEmpty()
+                    val pageUrl = headers.entries
+                        .firstOrNull { it.key.equals("Origin", ignoreCase = true) }
+                        ?.value
+                        .orEmpty()
+                        .ifBlank {
+                            headers.entries
+                                .firstOrNull { it.key.equals("Referer", ignoreCase = true) }
+                                ?.value
+                                .orEmpty()
+                        }
+                    // Service-worker requests cannot be reliably mapped to a specific tab, so avoid
+                    // attributing them to the active tab's sniffer list or block counter.
+                    if (adBlockEngine.shouldBlock(url, pageUrl, AdResourceType.Other)) {
                         return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
                     }
-                    resourceSniffer.observeRequest(
-                        tabId = activeState.id,
-                        url = url,
-                        mimeType = accept.substringBefore(',').trim(),
-                        pageUrl = activeState.url,
-                        referer = activeState.url,
-                        headers = request.requestHeaders.orEmpty(),
-                    )
                     return null
                 }
             },
@@ -96,21 +93,24 @@ internal fun attachLongPressListener(
                 } else false
             }
             WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> {
-                val msg = Handler(Looper.getMainLooper()).obtainMessage()
-                wv.requestFocusNodeHref(msg)
                 val imgUrl = result.extra.orEmpty()
-                val href = msg.data?.getString("url").orEmpty().ifBlank { imgUrl }
-                if (imgUrl.isNotBlank() || href.isNotBlank()) {
-                    onLongPress(
-                        BrowserRequest.LongPress(
-                            type = LongPressTargetType.ImageLink,
-                            url = href,
-                            imageUrl = imgUrl,
-                            isIncognito = isIncognito,
-                        ),
-                    )
+                val handler = Handler(Looper.getMainLooper()) { message ->
+                    val href = message.data?.getString("url").orEmpty().ifBlank { imgUrl }
+                    if (imgUrl.isNotBlank() || href.isNotBlank()) {
+                        onLongPress(
+                            BrowserRequest.LongPress(
+                                type = LongPressTargetType.ImageLink,
+                                url = href,
+                                imageUrl = imgUrl,
+                                isIncognito = isIncognito,
+                            ),
+                        )
+                    }
                     true
-                } else false
+                }
+                val msg = Message.obtain(handler)
+                wv.requestFocusNodeHref(msg)
+                true
             }
             else -> false
         }

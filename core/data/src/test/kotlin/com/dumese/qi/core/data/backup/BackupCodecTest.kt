@@ -3,8 +3,11 @@ package com.dumese.qi.core.data.backup
 import com.dumese.qi.core.model.BackupPayload
 import com.dumese.qi.core.model.Bookmark
 import com.dumese.qi.core.model.LocationProfile
+import com.dumese.qi.core.model.ProxyNode
+import com.dumese.qi.core.model.SearchEngine
 import com.dumese.qi.core.model.UserSettings
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -60,5 +63,102 @@ class BackupCodecTest {
         assertEquals(8, decoded.settings.downloadThreads)
         assertEquals(false, decoded.settings.adBlockEnabled)
         assertEquals("Beijing", decoded.locationProfiles.single().name)
+    }
+
+    @Test
+    fun `json backup rejects malformed and unsupported schema documents`() {
+        expectInvalidBackup("not json")
+        expectInvalidBackup("[]")
+        expectInvalidBackup("{}")
+        expectInvalidBackup("""{"schemaVersion":null}""")
+        expectInvalidBackup("""{"schemaVersion":true}""")
+        expectInvalidBackup("""{"schemaVersion":1.5}""")
+        expectInvalidBackup("""{"schemaVersion":[]}""")
+        expectInvalidBackup("""{"schemaVersion":{}}""")
+        expectInvalidBackup("""{"schemaVersion":2}""")
+        expectInvalidBackup("""{"schemaVersion":"1"}""")
+    }
+
+    @Test
+    fun `json backup validates duplicate identifiers and proxy outbound json`() {
+        val duplicateEngineId = BackupPayload(
+            customSearchEngines = listOf(
+                SearchEngine(id = 1, name = "One", template = "https://example.com/?q=%s"),
+                SearchEngine(id = 1, name = "Two", template = "https://example.org/?q=%s"),
+            ),
+        )
+        val duplicateNodeId = BackupPayload(
+            proxyNodes = listOf(
+                validProxyNode(id = 3),
+                validProxyNode(id = 3).copy(name = "Other"),
+            ),
+        )
+        val invalidOutbound = BackupPayload(
+            proxyNodes = listOf(validProxyNode(id = 4).copy(outboundJson = "{]")),
+        )
+        val nonObjectOutbound = BackupPayload(
+            proxyNodes = listOf(validProxyNode(id = 5).copy(outboundJson = "[]")),
+        )
+        val blankTypeOutbound = BackupPayload(
+            proxyNodes = listOf(
+                validProxyNode(id = 6).copy(outboundJson = """{"type":"","server":"127.0.0.1"}"""),
+            ),
+        )
+        val numericTypeOutbound = BackupPayload(
+            proxyNodes = listOf(
+                validProxyNode(id = 7).copy(outboundJson = """{"type":1,"server":"127.0.0.1"}"""),
+            ),
+        )
+
+        expectInvalidBackup(JsonBackupCodec.encode(duplicateEngineId))
+        expectInvalidBackup(JsonBackupCodec.encode(duplicateNodeId))
+        expectInvalidBackup(JsonBackupCodec.encode(invalidOutbound))
+        expectInvalidBackup(JsonBackupCodec.encode(nonObjectOutbound))
+        expectInvalidBackup(JsonBackupCodec.encode(blankTypeOutbound))
+        expectInvalidBackup(JsonBackupCodec.encode(numericTypeOutbound))
+    }
+
+    @Test
+    fun `json backup validates location profile ranges and tags`() {
+        val invalidLatitude = BackupPayload(
+            locationProfiles = listOf(
+                LocationProfile(id = 1, name = "Out of range", latitude = 91.0, longitude = 0.0),
+            ),
+        )
+        val invalidTimeZone = BackupPayload(
+            locationProfiles = listOf(
+                LocationProfile(id = 3, name = "Bad zone", latitude = 0.0, longitude = 0.0, timeZone = "Mars/Olympus"),
+            ),
+        )
+        val invalidLocale = BackupPayload(
+            locationProfiles = listOf(
+                LocationProfile(id = 4, name = "Bad locale", latitude = 0.0, longitude = 0.0, locale = "not_a_locale"),
+            ),
+        )
+
+        expectInvalidBackup(JsonBackupCodec.encode(invalidLatitude))
+        expectInvalidBackup(JsonBackupCodec.encode(invalidTimeZone))
+        expectInvalidBackup(JsonBackupCodec.encode(invalidLocale))
+
+        val valid = BackupPayload(
+            locationProfiles = listOf(
+                LocationProfile(id = 2, name = "Infinite altitude", latitude = 0.0, longitude = 0.0),
+            ),
+        )
+        val encoded = JsonBackupCodec.encode(valid)
+        expectInvalidBackup(encoded.replace("\"altitude\": 0.0", "\"altitude\": 1e309"))
+    }
+
+    private fun validProxyNode(id: Long) = ProxyNode(
+        id = id,
+        name = "Node $id",
+        protocol = "socks",
+        outboundJson = """{"type":"socks","tag":"node-$id","server":"127.0.0.1","server_port":1080}""",
+    )
+
+    private fun expectInvalidBackup(raw: String) {
+        val error = runCatching { JsonBackupCodec.decode(raw) }.exceptionOrNull()
+        assertNotNull(error)
+        assertTrue(error is IllegalArgumentException)
     }
 }

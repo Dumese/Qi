@@ -25,6 +25,17 @@ data class HlsPlaylist(
     val isProtected: Boolean,
     val variants: List<HlsVariant> = emptyList(),
     val segments: List<HlsSegment> = emptyList(),
+    val audioRenditions: List<HlsAudioRendition> = emptyList(),
+)
+
+data class HlsAudioRendition(
+    val groupId: String,
+    val name: String = "",
+    val url: String = "",
+    val hasUri: Boolean = false,
+    val isDefault: Boolean = false,
+    val autoSelect: Boolean = false,
+    val language: String = "",
 )
 
 object HlsParser {
@@ -38,7 +49,12 @@ object HlsParser {
         val isEndList = lines.any { it.startsWith("#EXT-X-ENDLIST") }
         val isProtected = lines.any { line ->
             val upper = line.uppercase()
-            upper.contains("METHOD=SAMPLE-AES") ||
+            (upper.startsWith("#EXT-X-KEY:") || upper.startsWith("#EXT-X-SESSION-KEY:")) &&
+                parseAttributes(line.substringAfter(':')).let { attrs ->
+                    val method = attrs["METHOD"]?.uppercase().orEmpty()
+                    method.isNotBlank() && method != "NONE" && method != "AES-128"
+                } ||
+                upper.contains("METHOD=SAMPLE-AES") ||
                 upper.contains("WIDEVINE") ||
                 upper.contains("FAIRPLAY") ||
                 upper.contains("PLAYREADY")
@@ -46,16 +62,36 @@ object HlsParser {
 
         if (isMaster) {
             val variants = mutableListOf<HlsVariant>()
+            val audioRenditions = mutableListOf<HlsAudioRendition>()
             var pendingBandwidth = 0L
             var pendingResolution = ""
             var pendingCodecs = ""
+            var pendingAudioGroup = ""
             for (line in lines) {
                 when {
+                    line.startsWith("#EXT-X-MEDIA:") -> {
+                        val attrs = parseAttributes(line.substringAfter(':'))
+                        if (attrs["TYPE"].equals("AUDIO", ignoreCase = true)) {
+                            val uri = attrs["URI"].orEmpty()
+                            audioRenditions.add(
+                                HlsAudioRendition(
+                                    groupId = attrs["GROUP-ID"].orEmpty(),
+                                    name = attrs["NAME"].orEmpty(),
+                                    url = if (uri.isNotBlank()) resolveUrl(baseUrl, uri) else "",
+                                    hasUri = uri.isNotBlank(),
+                                    isDefault = attrs["DEFAULT"].equals("YES", ignoreCase = true),
+                                    autoSelect = attrs["AUTOSELECT"].equals("YES", ignoreCase = true),
+                                    language = attrs["LANGUAGE"].orEmpty(),
+                                ),
+                            )
+                        }
+                    }
                     line.startsWith("#EXT-X-STREAM-INF:") -> {
                         val attrs = parseAttributes(line.substringAfter(':'))
                         pendingBandwidth = attrs["BANDWIDTH"]?.toLongOrNull() ?: 0L
                         pendingResolution = attrs["RESOLUTION"].orEmpty()
                         pendingCodecs = attrs["CODECS"].orEmpty()
+                        pendingAudioGroup = attrs["AUDIO"].orEmpty()
                     }
                     !line.startsWith('#') -> {
                         variants.add(
@@ -64,11 +100,13 @@ object HlsParser {
                                 bandwidth = pendingBandwidth,
                                 resolution = pendingResolution,
                                 codecs = pendingCodecs,
+                                audioGroup = pendingAudioGroup,
                             ),
                         )
                         pendingBandwidth = 0L
                         pendingResolution = ""
                         pendingCodecs = ""
+                        pendingAudioGroup = ""
                     }
                 }
             }
@@ -77,6 +115,7 @@ object HlsParser {
                 isLive = false,
                 isProtected = isProtected,
                 variants = variants.sortedByDescending { it.bandwidth },
+                audioRenditions = audioRenditions,
             )
         }
 
@@ -133,6 +172,11 @@ object HlsParser {
             isProtected = isProtected,
             segments = segments,
         )
+    }
+
+    fun requiresSeparateAudio(playlist: HlsPlaylist, variant: HlsVariant): Boolean {
+        if (variant.audioGroup.isBlank()) return false
+        return playlist.audioRenditions.any { it.groupId == variant.audioGroup && it.hasUri }
     }
 
     fun sequenceToIvBytes(sequence: Long, ivHex: String?): ByteArray {

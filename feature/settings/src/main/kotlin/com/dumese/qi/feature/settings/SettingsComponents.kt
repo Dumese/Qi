@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import com.dumese.qi.core.model.ClearDataType
 import com.dumese.qi.core.model.ClearTimeRange
 import com.dumese.qi.core.model.LocationSitePolicy
+import com.dumese.qi.core.model.PermissionPolicy
 import com.dumese.qi.core.model.ThemeMode
 import com.dumese.qi.core.model.WebDarkMode
 import com.dumese.qi.core.ui.component.ChromeCardPosition
@@ -230,6 +231,33 @@ internal fun TriStateSegmentedField(
                     shape = SegmentedButtonDefaults.itemShape(index = idx, count = options.size),
                 ) {
                     Text(optLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun PermissionPolicyField(
+    label: String,
+    value: PermissionPolicy,
+    onValueChange: (PermissionPolicy) -> Unit,
+) {
+    val options = listOf(
+        PermissionPolicy.Ask to stringResource(R.string.settings_permission_ask),
+        PermissionPolicy.Allow to stringResource(R.string.settings_permission_allow),
+        PermissionPolicy.Deny to stringResource(R.string.settings_permission_deny),
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(text = label, style = MaterialTheme.typography.labelLarge)
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            options.forEachIndexed { idx, (policy, policyLabel) ->
+                SegmentedButton(
+                    selected = value == policy,
+                    onClick = { onValueChange(policy) },
+                    shape = SegmentedButtonDefaults.itemShape(index = idx, count = options.size),
+                ) {
+                    Text(policyLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

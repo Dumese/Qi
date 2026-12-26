@@ -1,10 +1,21 @@
 package com.dumese.qi.core.adblock
 
 import android.content.Context
+import com.dumese.qi.core.common.dispatcher.DefaultDispatcher
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -16,24 +27,28 @@ interface AdBlockEngine {
     fun setEnabled(value: Boolean)
     fun setTrackingProtectionEnabled(value: Boolean)
     fun setSiteWhitelisted(host: String, whitelisted: Boolean)
+    fun clearSiteWhitelist()
     fun isSiteWhitelisted(host: String): Boolean
     fun shouldBlock(url: String, pageUrl: String, resourceType: AdResourceType = AdResourceType.Other): Boolean
     fun cleanTrackingParams(url: String, pageHost: String): String
     fun getCosmeticCss(pageUrl: String): String
-    fun reloadRules(rawLines: Iterable<String>)
+    suspend fun reloadRules(rawLines: Iterable<String>)
 }
 
 @Singleton
 class DefaultAdBlockEngine @Inject constructor(
     @param:ApplicationContext private val context: Context,
+    @param:DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher,
 ) : AdBlockEngine {
     @Volatile
-    private var bundledRules: List<String> = loadBundledRules()
-
-    @Volatile
-    private var engine: FilterEngine = FilterEngine(bundledRules)
+    private var engine: FilterEngine = FilterEngine(BuiltInAdRules.DEFAULT_RULES)
 
     private val whitelistedHosts = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val engineMutex = Mutex()
+    private val engineScope = CoroutineScope(SupervisorJob() + defaultDispatcher)
+    private val bundledAssetRules = CompletableDeferred<List<String>>()
+    private val reloadRequestCounter = AtomicLong(0)
+    private var lastAppliedReloadRequest = 0L
 
     private val _enabled = MutableStateFlow(true)
     override val enabled: StateFlow<Boolean> = _enabled.asStateFlow()
@@ -44,17 +59,31 @@ class DefaultAdBlockEngine @Inject constructor(
     private val _ruleCount = MutableStateFlow(engine.ruleCount)
     override val ruleCount: StateFlow<Int> = _ruleCount.asStateFlow()
 
-    private fun loadBundledRules(): List<String> {
-        val fromAsset = runCatching {
+    init {
+        engineScope.launch {
+            val assetRules = runCatching {
+                loadBundledAssetRules()
+            }.getOrDefault(emptyList())
+            bundledAssetRules.complete(assetRules)
+            engineMutex.withLock {
+                if (reloadRequestCounter.get() == 0L) {
+                    replaceEngineLocked(BuiltInAdRules.DEFAULT_RULES + assetRules)
+                }
+            }
+        }
+    }
+
+    private fun loadBundledAssetRules(): List<String> =
+        runCatching {
             context.assets.open("adblock/engine.bin").use { input ->
                 FilterEngineBinaryCodec.read(input)
             }
         }.getOrDefault(emptyList())
-        return if (fromAsset.isNotEmpty()) {
-            BuiltInAdRules.DEFAULT_RULES + fromAsset
-        } else {
-            BuiltInAdRules.DEFAULT_RULES
-        }
+
+    private fun replaceEngineLocked(rules: List<String>) {
+        val next = FilterEngine(rules)
+        engine = next
+        _ruleCount.value = next.ruleCount
     }
 
     override fun setEnabled(value: Boolean) {
@@ -77,6 +106,10 @@ class DefaultAdBlockEngine @Inject constructor(
         val h = normalizeHost(host)
         if (h.isEmpty()) return
         if (whitelisted) whitelistedHosts.add(h) else whitelistedHosts.remove(h)
+    }
+
+    override fun clearSiteWhitelist() {
+        whitelistedHosts.clear()
     }
 
     override fun isSiteWhitelisted(host: String): Boolean {
@@ -109,10 +142,17 @@ class DefaultAdBlockEngine @Inject constructor(
         return engine.buildCosmeticCss(pageUrl)
     }
 
-    override fun reloadRules(rawLines: Iterable<String>) {
-        val next = FilterEngine(bundledRules + rawLines)
-        engine = next
-        _ruleCount.value = next.ruleCount
+    override suspend fun reloadRules(rawLines: Iterable<String>) {
+        val requestId = reloadRequestCounter.incrementAndGet()
+        withContext(NonCancellable + defaultDispatcher) {
+            val customRules = rawLines.toList()
+            val assetRules = bundledAssetRules.await()
+            engineMutex.withLock {
+                if (requestId <= lastAppliedReloadRequest) return@withLock
+                lastAppliedReloadRequest = requestId
+                replaceEngineLocked(BuiltInAdRules.DEFAULT_RULES + assetRules + customRules)
+            }
+        }
     }
 }
 

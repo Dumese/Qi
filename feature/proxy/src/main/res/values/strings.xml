@@ -33,4 +33,6 @@
     <string name="proxy_delete_subscription_title">Delete subscription?</string>
     <string name="proxy_delete_subscription_message">Delete "%1$s" and all nodes belonging to it?</string>
     <string name="proxy_test_node">Test latency</string>
+    <string name="proxy_auto_select_on">Auto selecting</string>
+    <string name="proxy_subscription_refresh_failed">Could not update subscription; existing nodes were kept.</string>
 </resources>

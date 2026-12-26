@@ -35,6 +35,8 @@
     <string name="browser_permission_message">%1$s wants to use: %2$s</string>
     <string name="browser_location_message">%1$s wants to access your location.</string>
     <string name="browser_allow">Allow</string>
+    <string name="browser_allow_once">Allow once</string>
+    <string name="browser_always_allow">Always allow</string>
     <string name="browser_deny">Deny</string>
     <string name="browser_cancel">Cancel</string>
     <string name="browser_new_download_title">New download</string>
@@ -74,4 +76,5 @@
     <string name="browser_proxy_mode_rule">Rule</string>
     <string name="browser_proxy_mode_global">Global</string>
     <string name="browser_proxy_mode_direct">Direct</string>
+    <string name="browser_exit_cleanup_failed">Failed to clear data before exiting: %1$s</string>
 </resources>

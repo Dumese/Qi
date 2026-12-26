@@ -24,19 +24,23 @@ object CrashLogger {
 
     private fun writeCrash(context: Context, thread: Thread, throwable: Throwable) {
         val dir = File(context.filesDir, DIR_NAME).apply { mkdirs() }
-        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val file = File(dir, "crash_$stamp.log")
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
+        val file = File.createTempFile("crash_${stamp}_", ".log", dir)
         val sw = StringWriter()
         throwable.printStackTrace(PrintWriter(sw))
         file.writeText("Thread: ${thread.name}\nTime: $stamp\n\n$sw")
 
-        val files = dir.listFiles()?.sortedByDescending { it.lastModified() }.orEmpty()
+        val files = dir.listFiles()
+            ?.sortedWith(compareByDescending<File> { it.lastModified() }.thenByDescending { it.name })
+            .orEmpty()
         files.drop(MAX_FILES).forEach { it.delete() }
     }
 
     fun listLogs(context: Context): List<File> {
         val dir = File(context.filesDir, DIR_NAME)
-        return dir.listFiles()?.sortedByDescending { it.lastModified() }.orEmpty()
+        return dir.listFiles()
+            ?.sortedWith(compareByDescending<File> { it.lastModified() }.thenByDescending { it.name })
+            .orEmpty()
     }
 
     fun clearLogs(context: Context) {

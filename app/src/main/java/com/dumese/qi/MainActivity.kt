@@ -55,7 +55,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -145,13 +147,15 @@ class MainActivity : AppCompatActivity() {
                 .collectAsStateWithLifecycle(initialValue = UserSettings())
             val activeTab by tabManager.activeTabState.collectAsStateWithLifecycle()
             val pendingIntent by pendingIntentEvent.collectAsStateWithLifecycle()
+            var tabSwitcherIncognitoVisible by remember { mutableStateOf(false) }
             val darkTheme = when (settings.themeMode) {
                 ThemeMode.System -> isSystemInDarkTheme()
                 ThemeMode.Light -> false
                 ThemeMode.Dark -> true
             }
             // 在整个单 Activity 导航栈维度维护 FLAG_SECURE，避免无痕跳转嗅探/播放器时失防截屏
-            val shouldSecureWindow = activeTab.isIncognito && settings.incognitoSecureFlag
+            val shouldSecureWindow = settings.incognitoSecureFlag &&
+                (activeTab.isIncognito || tabSwitcherIncognitoVisible)
             LaunchedEffect(shouldSecureWindow) {
                 if (shouldSecureWindow) {
                     window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -164,6 +168,7 @@ class MainActivity : AppCompatActivity() {
                     tabManager = tabManager,
                     pendingIntent = pendingIntent,
                     onConsumePendingIntent = { pendingIntentEvent.value = null },
+                    onTabSwitcherIncognitoVisibleChanged = { tabSwitcherIncognitoVisible = it },
                 )
             }
         }
@@ -260,6 +265,7 @@ private fun QiApp(
     tabManager: TabManager,
     pendingIntent: PendingAppIntent?,
     onConsumePendingIntent: () -> Unit,
+    onTabSwitcherIncognitoVisibleChanged: (Boolean) -> Unit,
 ) {
     val backStack = rememberNavBackStack(BrowserNavKey)
     val tabTransition = remember { TabSwitcherTransitionController() }
@@ -382,6 +388,7 @@ private fun QiApp(
             )
             tabsEntries(
                 onClose = popBack,
+                onIncognitoSectionVisibleChanged = onTabSwitcherIncognitoVisibleChanged,
             )
             bookmarksEntries(
                 onBack = popBack,

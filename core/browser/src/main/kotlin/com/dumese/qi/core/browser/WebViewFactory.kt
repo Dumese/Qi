@@ -12,6 +12,7 @@ import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.dumese.qi.core.model.UserSettings
+import com.dumese.qi.core.model.ThemeMode
 import com.dumese.qi.core.model.WebDarkMode
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -76,6 +77,7 @@ class WebViewFactory @Inject constructor() {
                 webView = webViewInstance,
                 webDarkMode = settingsSnapshot.webDarkMode,
                 siteForceDark = null,
+                appIsDark = resolveAppIsDark(context, settingsSnapshot.themeMode),
             )
             if (isDesktopMode) {
                 applyDesktopMode(webViewInstance, enabled = true, context = context)
@@ -97,13 +99,13 @@ class WebViewFactory @Inject constructor() {
 
     fun applyThirdPartyCookies(webView: WebView, isIncognito: Boolean, block: Boolean) {
         runCatching {
-            val cm = if (isIncognito &&
-                WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
-            ) {
-                ProfileStore.getInstance().getProfile(INCOGNITO_PROFILE_NAME)?.cookieManager
-                    ?: CookieManager.getInstance()
-            } else {
-                CookieManager.getInstance()
+            val cm = when {
+                isIncognito && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) -> {
+                    ProfileStore.getInstance().getProfile(INCOGNITO_PROFILE_NAME)?.cookieManager
+                        ?: return
+                }
+                isIncognito -> return
+                else -> CookieManager.getInstance()
             }
             cm.setAcceptCookie(true)
             cm.setAcceptThirdPartyCookies(webView, !block)
@@ -114,19 +116,26 @@ class WebViewFactory @Inject constructor() {
         webView: WebView,
         webDarkMode: WebDarkMode,
         siteForceDark: Boolean?,
+        appIsDark: Boolean,
     ) {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) return
-        val systemDark = (webView.context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
         val allowed = when {
             siteForceDark != null -> siteForceDark
             webDarkMode == WebDarkMode.Off -> false
             webDarkMode == WebDarkMode.ForceDark -> true
-            else -> systemDark
+            else -> appIsDark
         }
         runCatching {
             WebSettingsCompat.setAlgorithmicDarkeningAllowed(webView.settings, allowed)
         }
+    }
+
+    fun resolveAppIsDark(context: Context, themeMode: ThemeMode): Boolean = when (themeMode) {
+        ThemeMode.Light -> false
+        ThemeMode.Dark -> true
+        ThemeMode.System ->
+            (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                Configuration.UI_MODE_NIGHT_YES
     }
 
     fun applyDesktopMode(webView: WebView, enabled: Boolean, context: Context) {

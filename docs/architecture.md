@@ -362,7 +362,7 @@ flowchart LR
 
 ### 8.6 网络与代理
 
-- 所有下载请求使用 `core:network` 提供的 `OkHttpClient`；代理开启且模式不为直连时，客户端配置 `Proxy(Proxy.Type.SOCKS, 127.0.0.1:port)` 及认证。
+- 所有下载请求使用 `core:network` 提供的 `OkHttpClient`；代理开启且模式不为直连时，客户端配置 `Proxy(Proxy.Type.SOCKS, 127.0.0.1:port)`，入站仅监听回环地址。
 - 请求头：页面 UA、`Cookie`（`CookieManager.getCookie(url)`，无痕任务从无痕 Profile 的 CookieManager 获取）、`Referer`。
 
 ## 9. 内置代理（core:proxy）
@@ -374,7 +374,7 @@ flowchart LR
     WV["WebView（ProxyController 覆盖）"] --> Inbound
     DL["下载器 / 播放器（OkHttp Proxy）"] --> Inbound
     subgraph SB["sing-box 进程/服务"]
-        Inbound["mixed 入站 127.0.0.1 随机端口，用户名密码认证"] --> Router["路由：规则 / 全局"]
+        Inbound["mixed 入站 127.0.0.1 随机端口（仅回环）"] --> Router["路由：规则 / 全局"]
         Router --> Out["代理出站 selector + urltest"]
         Router --> Direct["direct"]
         Router --> Block["block"]
@@ -395,7 +395,7 @@ flowchart LR
   - `bypassSimpleHostnames()` 与局域网地址加入 bypass。
 - 直连模式或代理关闭时 `clearProxyOverride`。
 - 切换前后需等待回调完成再继续加载，避免请求泄露到直连通道。
-- **入站认证**：为降低本机其他 App 扫描端口滥用代理的风险，入站启用随机用户名/密码。WebView 对代理认证通过 `onReceivedHttpAuthRequest` 应答（需在 M6 初期验证 WebView 对 HTTP/SOCKS 代理认证的支持情况；若不支持，则退化为「随机端口 + 仅监听 127.0.0.1」）。
+- **入站认证**：Android WebView 的全局代理规则与 Java SOCKS 传输均无法可靠传递本地代理的用户名/密码握手；`onReceivedHttpAuthRequest` 只处理目标站点的 HTTP 认证，不能替代 SOCKS5 入站认证。因此实际采用文档预留的降级方案：**随机高位端口 + 仅监听 `127.0.0.1`，不启用入站用户名/密码**，避免破坏 WebView 与 OkHttp 的代理连通性。`SingBoxConfigGenerator` 保留可选 `username`/`password` 参数，供未来传输层支持认证时接线。
 
 ### 9.3 配置生成
 

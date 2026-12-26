@@ -10,6 +10,7 @@
     <string name="location_timezone_hint">時區（可選，如 Asia/Taipei）</string>
     <string name="location_locale_hint">語言（可選，如 zh-TW）</string>
     <string name="location_invalid_coords">座標格式無效</string>
+    <string name="location_invalid_profile">精度、海拔、時區或語言格式無效</string>
     <string name="location_save">儲存</string>
     <string name="location_cancel">取消</string>
     <string name="location_tianditu_key">天地圖 Key（可選）</string>

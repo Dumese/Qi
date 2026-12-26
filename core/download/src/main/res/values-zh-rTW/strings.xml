@@ -6,5 +6,8 @@
     <string name="download_notif_pause">暫停</string>
     <string name="download_notif_cancel">取消</string>
     <string name="download_notif_pause_all">全部暫停</string>
+    <string name="download_notif_resume">繼續</string>
+    <string name="download_notif_resume_all">全部繼續</string>
+    <string name="download_notif_paused_count">%1$d 個任務已暫停</string>
     <string name="download_notif_completed_title">下載已完成</string>
 </resources>

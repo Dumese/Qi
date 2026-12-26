@@ -53,4 +53,44 @@ class HlsParserTest {
         """.trimIndent()
         assertTrue(HlsParser.parse(drm, "https://cdn.example.com/drm.m3u8").isProtected)
     }
+
+    @Test
+    fun `parses independent audio tracks and detects them for selected variant`() {
+        val master = """
+            #EXTM3U
+            #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="English",LANGUAGE="en",DEFAULT=YES,AUTOSELECT=YES,URI="audio/en.m3u8"
+            #EXT-X-STREAM-INF:BANDWIDTH=2000000,AUDIO="audio",RESOLUTION=1280x720
+            video/index.m3u8
+        """.trimIndent()
+        val parsed = HlsParser.parse(master, "https://cdn.example.com/master.m3u8")
+        assertEquals(1, parsed.audioRenditions.size)
+        assertTrue(parsed.audioRenditions[0].hasUri)
+        assertEquals("https://cdn.example.com/audio/en.m3u8", parsed.audioRenditions[0].url)
+        assertEquals("audio", parsed.variants[0].audioGroup)
+        assertTrue(HlsParser.requiresSeparateAudio(parsed, parsed.variants[0]))
+
+        val muxedMaster = """
+            #EXTM3U
+            #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="English",DEFAULT=YES
+            #EXT-X-STREAM-INF:BANDWIDTH=2000000,AUDIO="audio"
+            video/index.m3u8
+        """.trimIndent()
+        val muxed = HlsParser.parse(muxedMaster, "https://cdn.example.com/master.m3u8")
+        assertFalse(muxed.audioRenditions[0].hasUri)
+        assertFalse(HlsParser.requiresSeparateAudio(muxed, muxed.variants[0]))
+    }
+
+    @Test
+    fun `marks live playlists and unsupported encryption methods`() {
+        val live = """
+            #EXTM3U
+            #EXT-X-MEDIA-SEQUENCE:7
+            #EXT-X-KEY:METHOD=AES-256,URI="key"
+            #EXTINF:4.0,
+            seg7.ts
+        """.trimIndent()
+        val parsed = HlsParser.parse(live, "https://cdn.example.com/live.m3u8")
+        assertTrue(parsed.isLive)
+        assertTrue(parsed.isProtected)
+    }
 }

@@ -4,7 +4,9 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import com.dumese.qi.core.model.ProxyMode
 import com.dumese.qi.core.model.ProxyNode
 import com.dumese.qi.core.model.ProxyRuntimeState
@@ -16,6 +18,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
@@ -25,6 +28,7 @@ import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.ServerSocket
 import java.net.Socket
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -44,7 +48,9 @@ interface ProxyController {
     fun setMode(mode: ProxyMode)
     fun selectNode(node: ProxyNode?)
     fun start(nodes: List<ProxyNode>, mode: ProxyMode)
+    fun syncNodes(nodes: List<ProxyNode>)
     fun stop()
+    suspend fun stopAndWait()
     fun activeJavaProxy(): Proxy?
     fun generateRuntimeConfig(
         nodes: List<ProxyNode>,
@@ -61,6 +67,8 @@ class DefaultProxyController @Inject constructor(
 ) : ProxyController {
     private val json = Json { ignoreUnknownKeys = true }
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val operationGeneration = AtomicLong(0L)
 
     private val libboxPresent: Boolean by lazy {
         runCatching {
@@ -79,27 +87,65 @@ class DefaultProxyController @Inject constructor(
     private var lastNodes: List<ProxyNode> = emptyList()
 
     @Volatile
-    private var pendingStart: Triple<List<ProxyNode>, ProxyMode, Int>? = null
+    private var pendingStart: PendingStart? = null
 
     private var bound = false
+    private var bindTimeoutRunnable: Runnable? = null
+    private var disconnectReason: String? = null
 
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            cancelBindTimeout()
             val stub = IProxyService.Stub.asInterface(service)
             proxyService = stub
-            pendingStart?.let { (nodes, mode, port) ->
-                pendingStart = null
-                invokeStartOnServiceAsync(stub, nodes, mode, port)
+            bound = true
+            val pending = pendingStart
+            pendingStart = null
+            if (pending != null && pending.generation == operationGeneration.get()) {
+                invokeStartOnServiceAsync(
+                    service = stub,
+                    nodes = pending.nodes,
+                    mode = pending.mode,
+                    port = pending.port,
+                    generation = pending.generation,
+                )
             }
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
+            cancelBindTimeout()
+            operationGeneration.incrementAndGet()
             proxyService = null
             bound = false
+            pendingStart = null
+            val previous = _status.value
+            val reason = disconnectReason ?: "Proxy service disconnected"
+            disconnectReason = null
             _status.value = _status.value.copy(
-                runtimeState = ProxyRuntimeState.Stopped,
+                runtimeState = if (previous.runtimeState == ProxyRuntimeState.Running ||
+                    previous.runtimeState == ProxyRuntimeState.Starting
+                ) {
+                    ProxyRuntimeState.Error
+                } else {
+                    ProxyRuntimeState.Stopped
+                },
                 activePort = null,
+                lastError = if (previous.runtimeState == ProxyRuntimeState.Running ||
+                    previous.runtimeState == ProxyRuntimeState.Starting
+                ) {
+                    reason
+                } else {
+                    null
+                },
             )
+        }
+
+        override fun onBindingDied(name: ComponentName?) {
+            onServiceDisconnected(name)
+        }
+
+        override fun onNullBinding(name: ComponentName?) {
+            onServiceDisconnected(name)
         }
     }
 
@@ -118,12 +164,17 @@ class DefaultProxyController @Inject constructor(
     override fun setMode(mode: ProxyMode) {
         val current = _status.value
         _status.value = current.copy(mode = mode)
-        if (current.runtimeState == ProxyRuntimeState.Running && lastNodes.isNotEmpty()) {
+        if (current.runtimeState == ProxyRuntimeState.Running) {
             val port = current.activePort ?: findFreeLocalPort()
             val service = proxyService
             if (service != null) {
-                invokeStartOnServiceAsync(service, lastNodes, mode, port)
+                val generation = operationGeneration.incrementAndGet()
+                invokeStartOnServiceAsync(service, lastNodes, mode, port, generation)
+            } else {
+                pendingStart = PendingStart(lastNodes, mode, port, operationGeneration.incrementAndGet())
             }
+        } else if (current.runtimeState == ProxyRuntimeState.Starting) {
+            pendingStart = pendingStart?.copy(mode = mode)
         }
     }
 
@@ -133,13 +184,30 @@ class DefaultProxyController @Inject constructor(
             selectedNodeId = node?.id,
             selectedNodeName = node?.name,
         )
-        if (current.runtimeState == ProxyRuntimeState.Running && node != null && lastNodes.isNotEmpty()) {
-            val reordered = listOf(node) + lastNodes.filterNot { it.id == node.id }
+        val reordered = if (node != null) {
+            listOf(node) + lastNodes.filterNot { it.id == node.id }
+        } else {
+            lastNodes
+        }
+        if (node != null && lastNodes.any { it.id == node.id }) {
             lastNodes = reordered
+        }
+        val shouldReload = current.runtimeState == ProxyRuntimeState.Running ||
+            (current.runtimeState == ProxyRuntimeState.Error && proxyService != null)
+        if (shouldReload) {
             val port = current.activePort ?: findFreeLocalPort()
             val service = proxyService
             if (service != null) {
-                invokeStartOnServiceAsync(service, reordered, current.mode, port)
+                val generation = operationGeneration.incrementAndGet()
+                if (current.runtimeState == ProxyRuntimeState.Error) {
+                    _status.value = _status.value.copy(
+                        runtimeState = ProxyRuntimeState.Starting,
+                        lastError = null,
+                    )
+                }
+                invokeStartOnServiceAsync(service, lastNodes, current.mode, port, generation)
+            } else {
+                pendingStart = PendingStart(lastNodes, current.mode, port, operationGeneration.incrementAndGet())
             }
         }
     }
@@ -162,25 +230,73 @@ class DefaultProxyController @Inject constructor(
             )
             return
         }
+        val generation = operationGeneration.incrementAndGet()
         val port = _status.value.activePort ?: findFreeLocalPort()
         _status.value = _status.value.copy(
             runtimeState = ProxyRuntimeState.Starting,
             mode = mode,
-            selectedNodeId = selectedNode?.id ?: _status.value.selectedNodeId,
-            selectedNodeName = selectedNode?.name ?: _status.value.selectedNodeName,
+            selectedNodeId = selectedNode?.id,
+            selectedNodeName = selectedNode?.name,
             lastError = null,
         )
         val service = proxyService
         if (service != null) {
-            invokeStartOnServiceAsync(service, orderedNodes, mode, port)
+            invokeStartOnServiceAsync(service, orderedNodes, mode, port, generation)
         } else {
-            pendingStart = Triple(orderedNodes, mode, port)
+            pendingStart = PendingStart(orderedNodes, mode, port, generation)
             if (!bound) {
                 val intent = Intent(appContext, ProxyService::class.java)
                 bound = runCatching {
                     appContext.bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE)
                 }.getOrDefault(false)
+                if (!bound) {
+                    pendingStart = null
+                    _status.value = _status.value.copy(
+                        runtimeState = ProxyRuntimeState.Error,
+                        activePort = null,
+                        lastError = "Unable to bind proxy service",
+                    )
+                    return
+                }
+                scheduleBindTimeout(generation)
             }
+        }
+    }
+
+    override fun syncNodes(nodes: List<ProxyNode>) {
+        val current = _status.value
+        val selectedId = current.selectedNodeId
+        val selected = selectedId?.let { id -> nodes.firstOrNull { it.id == id } }
+        val orderedNodes = if (selected != null) {
+            listOf(selected) + nodes.filterNot { it.id == selected.id }
+        } else {
+            nodes
+        }
+        lastNodes = orderedNodes
+        if (selectedId != null && selected == null) {
+            _status.value = current.copy(
+                selectedNodeId = null,
+                selectedNodeName = null,
+                lastError = if (current.runtimeState == ProxyRuntimeState.Error) null else current.lastError,
+                runtimeState = if (current.runtimeState == ProxyRuntimeState.Error) {
+                    ProxyRuntimeState.Stopped
+                } else {
+                    current.runtimeState
+                },
+            )
+        }
+        val latest = _status.value
+        if (latest.runtimeState == ProxyRuntimeState.Running) {
+            val port = latest.activePort ?: findFreeLocalPort()
+            val service = proxyService
+            if (service != null) {
+                val generation = operationGeneration.incrementAndGet()
+                invokeStartOnServiceAsync(service, orderedNodes, latest.mode, port, generation)
+            } else {
+                pendingStart = PendingStart(orderedNodes, latest.mode, port, operationGeneration.incrementAndGet())
+            }
+        } else if (latest.runtimeState == ProxyRuntimeState.Starting) {
+            pendingStart = pendingStart?.copy(nodes = orderedNodes)
         }
     }
 
@@ -190,38 +306,62 @@ class DefaultProxyController @Inject constructor(
         nodes: List<ProxyNode>,
         mode: ProxyMode,
         port: Int,
+        generation: Long,
     ) {
         ioScope.launch {
-            val preferredTag = _status.value.selectedNodeName
-                ?.takeIf { tag -> nodes.any { it.name == tag } }
-            val workDir = ensureRuleSetsCopied()
-            val configJson = generateRuntimeConfig(nodes, mode, port, preferredTag)
-            val error = runCatching {
+            val result = runCatching {
+                val preferredTag = _status.value.selectedNodeName
+                    ?.takeIf { tag -> nodes.any { it.name == tag } }
+                val workDir = ensureRuleSetsCopied()
+                val configJson = generateRuntimeConfig(nodes, mode, port, preferredTag)
                 service.startOrReload(configJson, port, workDir.absolutePath)
-            }.getOrElse { it.message ?: "ProxyService IPC failed" }
-
-            if (error.isBlank()) {
-                _status.value = _status.value.copy(
-                    runtimeState = ProxyRuntimeState.Running,
-                    mode = mode,
-                    activePort = port,
-                    lastError = null,
-                )
-            } else {
-                _status.value = _status.value.copy(
-                    runtimeState = ProxyRuntimeState.Error,
-                    mode = mode,
-                    activePort = null,
-                    lastError = error,
-                )
+            }
+            mainHandler.post {
+                if (generation != operationGeneration.get()) return@post
+                val error = result.exceptionOrNull()?.message
+                    ?: result.getOrNull()
+                    ?: "ProxyService IPC failed"
+                if (error.isBlank()) {
+                    _status.value = _status.value.copy(
+                        runtimeState = ProxyRuntimeState.Running,
+                        mode = mode,
+                        activePort = port,
+                        lastError = null,
+                    )
+                } else {
+                    _status.value = _status.value.copy(
+                        runtimeState = ProxyRuntimeState.Error,
+                        mode = mode,
+                        activePort = null,
+                        lastError = error,
+                    )
+                }
             }
         }
     }
 
     override fun stop() {
+        operationGeneration.incrementAndGet()
         pendingStart = null
+        cancelBindTimeout()
+        val service = proxyService
+        _status.value = _status.value.copy(
+            runtimeState = ProxyRuntimeState.Stopped,
+            activePort = null,
+            lastError = null,
+        )
         ioScope.launch {
-            runCatching { proxyService?.stop() }
+            runCatching { service?.stop() }
+        }
+    }
+
+    override suspend fun stopAndWait() {
+        operationGeneration.incrementAndGet()
+        pendingStart = null
+        cancelBindTimeout()
+        val service = proxyService
+        withContext(Dispatchers.IO) {
+            runCatching { service?.stop() }
         }
         _status.value = _status.value.copy(
             runtimeState = ProxyRuntimeState.Stopped,
@@ -288,7 +428,38 @@ class DefaultProxyController @Inject constructor(
         return dir
     }
 
+    private fun scheduleBindTimeout(generation: Long) {
+        cancelBindTimeout()
+        val runnable = Runnable {
+            if (generation != operationGeneration.get() || proxyService != null) return@Runnable
+            pendingStart = null
+            disconnectReason = "Timed out waiting for proxy service"
+            _status.value = _status.value.copy(
+                runtimeState = ProxyRuntimeState.Error,
+                activePort = null,
+                lastError = "Timed out waiting for proxy service",
+            )
+            runCatching { appContext.unbindService(serviceConnection) }
+            bound = false
+        }
+        bindTimeoutRunnable = runnable
+        mainHandler.postDelayed(runnable, BIND_TIMEOUT_MS)
+    }
+
+    private fun cancelBindTimeout() {
+        bindTimeoutRunnable?.let(mainHandler::removeCallbacks)
+        bindTimeoutRunnable = null
+    }
+
+    private data class PendingStart(
+        val nodes: List<ProxyNode>,
+        val mode: ProxyMode,
+        val port: Int,
+        val generation: Long,
+    )
+
     companion object {
+        private const val BIND_TIMEOUT_MS = 10_000L
         const val LATENCY_UDP_UNSUPPORTED = -2
         const val WEBRTC_ANTI_LEAK_JS = """
             (function() {

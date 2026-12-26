@@ -1,8 +1,12 @@
 package com.dumese.qi.core.download
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 
 class ChunkPlannerTest {
     @Test
@@ -30,6 +34,40 @@ class ChunkPlannerTest {
         assertEquals(123456L, ChunkPlanner.parseContentRangeTotal("bytes 0-0/123456"))
         assertNull(ChunkPlanner.parseContentRangeTotal("bytes 0-0/*"))
         assertNull(ChunkPlanner.parseContentRangeTotal(null))
+    }
+
+    @Test
+    fun `validates partial content responses and range layout`() {
+        val parsed = ChunkPlanner.parseContentRange("bytes 10-19/100")
+        assertEquals(10L, parsed?.start)
+        assertEquals(19L, parsed?.end)
+        assertEquals(100L, parsed?.total)
+        assertNull(ChunkPlanner.parseContentRange("bytes 20-10/100"))
+        assertNull(ChunkPlanner.parseContentRange("bytes 0-100/100"))
+        assertNull(ChunkPlanner.parseContentRange("bytes */100"))
+
+        assertThrows(IOException::class.java) {
+            ChunkPlanner.validatePartialContent(200, "bytes 0-9/10", 0L, 9L, 10L)
+        }
+        assertThrows(IOException::class.java) {
+            ChunkPlanner.validatePartialContent(206, "bytes 0-8/10", 0L, 9L, 10L)
+        }
+        assertThrows(IOException::class.java) {
+            ChunkPlanner.validatePartialContent(206, "bytes 0-9/99", 0L, 9L, 10L)
+        }
+        assertThrows(IOException::class.java) {
+            ChunkPlanner.validatePartialContent(206, "bytes 0-9/*", 0L, 9L, 10L)
+        }
+
+        val chunks = ChunkPlanner.planChunks(1L, totalBytes = 10L * 1024L * 1024L, requestedThreads = 4)
+        assertTrue(ChunkPlanner.chunksCoverTotal(chunks, 10L * 1024L * 1024L))
+        assertFalse(ChunkPlanner.chunksCoverTotal(chunks.dropLast(1), 10L * 1024L * 1024L))
+        assertFalse(
+            ChunkPlanner.chunksCoverTotal(
+                listOf(chunks[0].copy(downloaded = chunks[0].end - chunks[0].start + 2L)) + chunks.drop(1),
+                10L * 1024L * 1024L,
+            ),
+        )
     }
 
     @Test

@@ -16,5 +16,6 @@ dependencies {
     implementation(projects.core.network)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.androidx.room.ktx)
     testImplementation(libs.junit)
 }

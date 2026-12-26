@@ -136,6 +136,9 @@ data class SiteSettingEntity(
     val externalAppAllowed: Boolean = false,
     val locationPolicy: String = "UseGlobal",
     val locationProfileId: Long? = null,
+    val cameraPermission: String = "Ask",
+    val microphonePermission: String = "Ask",
+    val notificationPermission: String = "Ask",
 )
 
 @Entity(tableName = "filter_lists")
@@ -158,6 +161,7 @@ data class ProxySubscriptionEntity(
     val updateIntervalHours: Int = 24,
     val updateViaProxy: Boolean = false,
     val lastUpdatedAt: Long = 0L,
+    val lastAttemptAt: Long = 0L,
 )
 
 @Entity(

@@ -2,7 +2,6 @@ package com.dumese.qi.feature.tabs
 
 import android.app.Activity
 import android.graphics.Bitmap
-import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -42,6 +41,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -84,9 +84,13 @@ data object TabsNavKey : NavKey
 
 fun EntryProviderScope<NavKey>.tabsEntries(
     onClose: () -> Unit = {},
+    onIncognitoSectionVisibleChanged: (Boolean) -> Unit = {},
 ) {
     entry<TabsNavKey> {
-        TabsRoute(onClose = onClose)
+        TabsRoute(
+            onClose = onClose,
+            onIncognitoSectionVisibleChanged = onIncognitoSectionVisibleChanged,
+        )
     }
 }
 
@@ -161,18 +165,23 @@ class TabsViewModel @Inject constructor(
 @Composable
 internal fun TabsRoute(
     onClose: () -> Unit,
+    onIncognitoSectionVisibleChanged: (Boolean) -> Unit = {},
     viewModel: TabsViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val window = (context as? Activity)?.window
     val rootView = LocalView.current
     val density = LocalDensity.current
     val statusBarTopPx = WindowInsets.statusBars.getTop(density).toFloat()
     val tabTransition = LocalTabSwitcherTransition.current
+    val currentIncognitoVisibilityCallback by rememberUpdatedState(onIncognitoSectionVisibleChanged)
     DisposableEffect(tabTransition) {
         tabTransition?.markTabsEntered()
         onDispose { tabTransition?.markTabsExited() }
+    }
+    DisposableEffect(uiState.showIncognito) {
+        currentIncognitoVisibilityCallback(uiState.showIncognito)
+        onDispose { currentIncognitoVisibilityCallback(false) }
     }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -319,15 +328,6 @@ internal fun TabsRoute(
             launchExpandAndClose(activeItem.state)
         } else {
             onClose()
-        }
-    }
-
-    DisposableEffect(window, uiState.showIncognito) {
-        if (window != null && uiState.showIncognito) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
-        } else {
-            onDispose {}
         }
     }
 

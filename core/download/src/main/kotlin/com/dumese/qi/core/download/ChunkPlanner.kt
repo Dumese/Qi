@@ -1,6 +1,7 @@
 package com.dumese.qi.core.download
 
 import com.dumese.qi.core.model.DownloadChunk
+import java.io.IOException
 import java.net.URI
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
@@ -27,13 +28,66 @@ object ChunkPlanner {
     }
 
     fun parseContentRangeTotal(header: String?): Long? {
-        if (header.isNullOrBlank()) return null
-        val match = CONTENT_RANGE_REGEX.matchEntire(header.trim()) ?: return null
-        return match.groupValues[1].toLongOrNull()?.takeIf { it > 0L }
+        return parseContentRange(header)?.total
     }
 
-    private val CONTENT_RANGE_REGEX = Regex("^bytes\\s+\\d+-\\d+/(\\d+)$", RegexOption.IGNORE_CASE)
+    fun parseContentRange(header: String?): ContentRange? {
+        if (header.isNullOrBlank()) return null
+        val match = CONTENT_RANGE_REGEX.matchEntire(header.trim()) ?: return null
+        val start = match.groupValues[1].toLongOrNull() ?: return null
+        val end = match.groupValues[2].toLongOrNull() ?: return null
+        val totalRaw = match.groupValues[3]
+        val total = if (totalRaw == "*") null else totalRaw.toLongOrNull() ?: return null
+        if (start < 0L || end < start) return null
+        if (total != null && (total <= 0L || end >= total)) return null
+        return ContentRange(start = start, end = end, total = total)
+    }
+
+    fun validatePartialContent(
+        statusCode: Int,
+        header: String?,
+        expectedStart: Long,
+        expectedEnd: Long,
+        expectedTotal: Long? = null,
+    ): ContentRange {
+        if (statusCode != 206) {
+            throw IOException("Expected HTTP 206 for byte range, got $statusCode")
+        }
+        val range = parseContentRange(header)
+            ?: throw IOException("Missing or invalid Content-Range: $header")
+        if (range.start != expectedStart || range.end != expectedEnd) {
+            throw IOException(
+                "Content-Range ${range.start}-${range.end} does not match requested $expectedStart-$expectedEnd",
+            )
+        }
+        if (expectedTotal != null && range.total != expectedTotal) {
+            throw IOException("Content-Range total ${range.total} does not match expected $expectedTotal")
+        }
+        return range
+    }
+
+    fun chunksCoverTotal(chunks: List<DownloadChunk>, totalBytes: Long): Boolean {
+        if (totalBytes <= 0L || chunks.isEmpty()) return false
+        var expectedStart = 0L
+        for (chunk in chunks.sortedBy { it.index }) {
+            if (chunk.start != expectedStart || chunk.end < chunk.start) return false
+            val length = chunk.end - chunk.start + 1L
+            if (length <= 0L || chunk.downloaded < 0L || chunk.downloaded > length) return false
+            if (chunk.end == Long.MAX_VALUE) return false
+            expectedStart = chunk.end + 1L
+        }
+        return expectedStart == totalBytes
+    }
+
+    private val CONTENT_RANGE_REGEX =
+        Regex("^bytes\\s+(\\d+)-(\\d+)/(\\d+|\\*)$", RegexOption.IGNORE_CASE)
 }
+
+data class ContentRange(
+    val start: Long,
+    val end: Long,
+    val total: Long?,
+)
 
 object DownloadFileNameResolver {
     private val ILLEGAL_CHARS = Regex("[\\\\/:*?\"<>|\\p{Cntrl}]+")

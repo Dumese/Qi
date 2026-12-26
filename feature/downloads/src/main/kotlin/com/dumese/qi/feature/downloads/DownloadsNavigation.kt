@@ -104,10 +104,17 @@ fun EntryProviderScope<NavKey>.downloadsEntries(
     }
 }
 
+enum class DownloadsTab {
+    Active,
+    Completed,
+    Cancelled,
+}
+
 data class DownloadsUiState(
-    val showCompleted: Boolean = false,
+    val selectedTab: DownloadsTab = DownloadsTab.Active,
     val activeCount: Int = 0,
     val completedCount: Int = 0,
+    val cancelledCount: Int = 0,
     val searchQuery: String = "",
     val isSearching: Boolean = false,
     val defaultThreads: Int = 4,
@@ -122,20 +129,25 @@ class DownloadsViewModel @Inject constructor(
     proxyController: ProxyController,
 ) : ViewModel() {
 
-    private val showCompleted = MutableStateFlow(false)
+    private val selectedTab = MutableStateFlow(DownloadsTab.Active)
     private val searchQuery = MutableStateFlow("")
     private val isSearching = MutableStateFlow(false)
 
     val uiState: StateFlow<DownloadsUiState> = combine(
-        combine(downloadManager.tasks, showCompleted, searchQuery, isSearching) { all, completedTab, query, searching ->
-            Tuple(all, completedTab, query, searching)
+        combine(downloadManager.tasks, selectedTab, searchQuery, isSearching) { all, tab, query, searching ->
+            Tuple(all, tab, query, searching)
         },
         userSettingsRepository.userSettings,
         proxyController.status,
     ) { tuple, settings, proxyStatus ->
         val active = tuple.all.filter { it.isInProgressTab }
         val completed = tuple.all.filter { it.status == DownloadStatus.Completed }
-        val tabItems = if (tuple.completedTab) completed else active
+        val cancelled = tuple.all.filter { it.status == DownloadStatus.Cancelled }
+        val tabItems = when (tuple.tab) {
+            DownloadsTab.Active -> active
+            DownloadsTab.Completed -> completed
+            DownloadsTab.Cancelled -> cancelled
+        }
         val filtered = if (tuple.searching && tuple.query.isNotBlank()) {
             val q = tuple.query.trim().lowercase()
             tabItems.filter { it.fileName.lowercase().contains(q) || it.url.lowercase().contains(q) }
@@ -145,9 +157,10 @@ class DownloadsViewModel @Inject constructor(
         val proxyActive = proxyStatus.runtimeState == ProxyRuntimeState.Running &&
             proxyStatus.mode != ProxyMode.Direct
         DownloadsUiState(
-            showCompleted = tuple.completedTab,
+            selectedTab = tuple.tab,
             activeCount = active.size,
             completedCount = completed.size,
+            cancelledCount = cancelled.size,
             searchQuery = tuple.query,
             isSearching = tuple.searching,
             defaultThreads = settings.downloadThreads.coerceIn(1, 16),
@@ -162,13 +175,13 @@ class DownloadsViewModel @Inject constructor(
 
     private data class Tuple(
         val all: List<DownloadTask>,
-        val completedTab: Boolean,
+        val tab: DownloadsTab,
         val query: String,
         val searching: Boolean,
     )
 
-    fun setTab(completed: Boolean) {
-        showCompleted.value = completed
+    fun setTab(tab: DownloadsTab) {
+        selectedTab.value = tab
     }
 
     fun startSearch() {
@@ -202,9 +215,17 @@ class DownloadsViewModel @Inject constructor(
     fun resume(id: Long) = downloadManager.resume(id)
     fun cancel(id: Long) = downloadManager.cancel(id)
     fun retry(id: Long) = downloadManager.retry(id)
-    fun delete(id: Long, deleteFile: Boolean) = downloadManager.delete(id, deleteFile)
-    fun deleteMany(ids: Set<Long>, deleteFiles: Boolean) = downloadManager.deleteMany(ids.toList(), deleteFiles)
-    fun clearCompletedRecords() = downloadManager.clearCompleted(sinceTimestamp = 0L)
+    fun delete(id: Long, deleteFile: Boolean) {
+        viewModelScope.launch { downloadManager.delete(id, deleteFile) }
+    }
+
+    fun deleteMany(ids: Set<Long>, deleteFiles: Boolean) {
+        viewModelScope.launch { downloadManager.deleteMany(ids.toList(), deleteFiles) }
+    }
+
+    fun clearCompletedRecords() {
+        viewModelScope.launch { downloadManager.clearCompleted(sinceTimestamp = 0L) }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -246,8 +267,8 @@ internal fun DownloadsRoute(
         }
     }
 
-    LaunchedEffect(uiState.showCompleted) {
-        if (!uiState.showCompleted) selectedCompletedIds = emptySet()
+    LaunchedEffect(uiState.selectedTab) {
+        if (uiState.selectedTab != DownloadsTab.Completed) selectedCompletedIds = emptySet()
     }
 
     fun openFile(task: DownloadTask) {
@@ -462,13 +483,13 @@ internal fun DownloadsRoute(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 FilterChip(
-                    selected = !uiState.showCompleted,
-                    onClick = { viewModel.setTab(false) },
+                    selected = uiState.selectedTab == DownloadsTab.Active,
+                    onClick = { viewModel.setTab(DownloadsTab.Active) },
                     label = { Text(stringResource(R.string.downloads_tab_active, uiState.activeCount)) },
                 )
                 FilterChip(
-                    selected = uiState.showCompleted,
-                    onClick = { viewModel.setTab(true) },
+                    selected = uiState.selectedTab == DownloadsTab.Completed,
+                    onClick = { viewModel.setTab(DownloadsTab.Completed) },
                     label = {
                         Text(
                             if (uiState.completedCount > 0) {
@@ -479,24 +500,39 @@ internal fun DownloadsRoute(
                         )
                     },
                 )
+                FilterChip(
+                    selected = uiState.selectedTab == DownloadsTab.Cancelled,
+                    onClick = { viewModel.setTab(DownloadsTab.Cancelled) },
+                    label = {
+                        Text(
+                            if (uiState.cancelledCount > 0) {
+                                stringResource(R.string.downloads_tab_cancelled_count, uiState.cancelledCount)
+                            } else {
+                                stringResource(R.string.downloads_tab_cancelled)
+                            },
+                        )
+                    },
+                )
             }
 
-            // 仅绑定布尔 Tab 状态，避免下载进度每秒更新触发 AnimatedContent 过渡状态重建
+            // 仅绑定 Tab 状态，避免下载进度每秒更新触发 AnimatedContent 过渡状态重建
             AnimatedContent(
-                targetState = uiState.showCompleted,
+                targetState = uiState.selectedTab,
                 transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(130)) },
                 modifier = Modifier.fillMaxSize(),
                 label = "downloads_tab_content",
-            ) { showCompletedTab ->
+            ) { selectedTab ->
                 val itemsSnapshot = uiState.items
                 if (itemsSnapshot.isEmpty()) {
                     QiEmptyState(
                         title = if (uiState.isSearching) {
                             stringResource(R.string.downloads_no_results)
-                        } else if (showCompletedTab) {
-                            stringResource(R.string.downloads_empty_completed)
                         } else {
-                            stringResource(R.string.downloads_empty_active)
+                            when (selectedTab) {
+                                DownloadsTab.Active -> stringResource(R.string.downloads_empty_active)
+                                DownloadsTab.Completed -> stringResource(R.string.downloads_empty_completed)
+                                DownloadsTab.Cancelled -> stringResource(R.string.downloads_empty_cancelled)
+                            }
                         },
                     )
                 } else {
@@ -508,7 +544,7 @@ internal fun DownloadsRoute(
                         itemsIndexed(items = itemsSnapshot, key = { _, task -> task.id }) { idx, task ->
                             val position = chromeCardPosition(idx, itemsSnapshot.size)
                             Box(modifier = Modifier.animateItem()) {
-                                if (showCompletedTab) {
+                                if (selectedTab == DownloadsTab.Completed) {
                                     val isSelected = task.id in selectedCompletedIds
                                     CompletedDownloadCard(
                                         position = position,
@@ -547,6 +583,7 @@ internal fun DownloadsRoute(
                                         onRetry = { viewModel.retry(task.id) },
                                         onCancel = { requestCancel(task) },
                                         onCopyUrl = { copyUrl(task.url) },
+                                        onDelete = { deleteCandidate = task },
                                     )
                                 }
                             }

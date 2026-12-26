@@ -16,6 +16,7 @@ data class HlsVariant(
     val bandwidth: Long = 0L,
     val resolution: String = "",
     val codecs: String = "",
+    val audioGroup: String = "",
 )
 
 data class SniffedResource(
@@ -56,6 +57,9 @@ data class SiteSetting(
     val externalAppAllowed: Boolean = false,
     val locationPolicy: LocationSitePolicy = LocationSitePolicy.UseGlobal,
     val locationProfileId: Long? = null,
+    val cameraPermission: PermissionPolicy = PermissionPolicy.Ask,
+    val microphonePermission: PermissionPolicy = PermissionPolicy.Ask,
+    val notificationPermission: PermissionPolicy = PermissionPolicy.Ask,
 )
 
 @Serializable
@@ -78,6 +82,7 @@ data class ProxySubscription(
     val updateIntervalHours: Int = 24,
     val updateViaProxy: Boolean = false,
     val lastUpdatedAt: Long = 0L,
+    val lastAttemptAt: Long = 0L,
 )
 
 @Serializable

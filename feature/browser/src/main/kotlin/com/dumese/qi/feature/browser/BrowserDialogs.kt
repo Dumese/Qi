@@ -53,7 +53,7 @@ internal fun ExternalAppDialog(
         text = {
             Column {
                 Text(stringResource(R.string.browser_external_app_message, request.appLabel))
-                if (request.host.isNotBlank()) {
+                if (request.allowRemember && request.host.isNotBlank()) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.padding(top = 8.dp),
@@ -183,7 +183,7 @@ internal fun LongPressSheet(
 @Composable
 internal fun WebPermissionDialog(
     permission: BrowserRequest.WebPermission,
-    onAllow: (androidPermissions: List<String>) -> Unit,
+    onAllow: (androidPermissions: List<String>, alwaysAllow: Boolean) -> Unit,
     onDeny: () -> Unit,
 ) {
     val androidPermissions = remember(permission) {
@@ -214,8 +214,13 @@ internal fun WebPermissionDialog(
         title = { Text(stringResource(R.string.browser_permission_title)) },
         text = { Text(stringResource(R.string.browser_permission_message, permission.origin, label)) },
         confirmButton = {
-            TextButton(onClick = { onAllow(androidPermissions) }) {
-                Text(stringResource(R.string.browser_allow))
+            Row {
+                TextButton(onClick = { onAllow(androidPermissions, false) }) {
+                    Text(stringResource(R.string.browser_allow_once))
+                }
+                TextButton(onClick = { onAllow(androidPermissions, true) }) {
+                    Text(stringResource(R.string.browser_always_allow))
+                }
             }
         },
         dismissButton = {

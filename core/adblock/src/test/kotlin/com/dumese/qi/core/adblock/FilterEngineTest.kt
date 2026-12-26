@@ -91,4 +91,48 @@ class FilterEngineTest {
             ),
         )
     }
+
+    @Test
+    fun `supports generic cosmetic exceptions and negated domains`() {
+        val genericallyExceptional = FilterEngine(
+            listOf(
+                "##.ad-box",
+                "#@#.ad-box",
+                "##.sponsored",
+            ),
+        )
+        assertEquals(
+            ".sponsored{display:none!important;}",
+            genericallyExceptional.buildCosmeticCss("https://news.example.com/"),
+        )
+
+        val excludedDomain = FilterEngine(
+            listOf(
+                "~news.example.com##.ad-box",
+                "##.sponsored",
+            ),
+        )
+        assertFalse(excludedDomain.buildCosmeticCss("https://news.example.com/").contains(".ad-box"))
+        assertFalse(excludedDomain.buildCosmeticCss("https://sports.news.example.com/").contains(".ad-box"))
+        assertTrue(excludedDomain.buildCosmeticCss("https://example.org/").contains(".ad-box"))
+
+        val domainExceptionWithExclusion = FilterEngine(
+            listOf(
+                "##.ad-box",
+                "news.example.com,~sports.news.example.com#@#.ad-box",
+            ),
+        )
+        assertFalse(domainExceptionWithExclusion.buildCosmeticCss("https://news.example.com/").contains(".ad-box"))
+        assertTrue(domainExceptionWithExclusion.buildCosmeticCss("https://sports.news.example.com/").contains(".ad-box"))
+        assertTrue(domainExceptionWithExclusion.buildCosmeticCss("https://example.org/").contains(".ad-box"))
+
+        val globalExceptionWithExclusion = FilterEngine(
+            listOf(
+                "##.ad-box",
+                "~news.example.com#@#.ad-box",
+            ),
+        )
+        assertTrue(globalExceptionWithExclusion.buildCosmeticCss("https://news.example.com/").contains(".ad-box"))
+        assertFalse(globalExceptionWithExclusion.buildCosmeticCss("https://example.org/").contains(".ad-box"))
+    }
 }

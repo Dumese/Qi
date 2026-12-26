@@ -20,6 +20,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -149,6 +150,8 @@ class DefaultResourceSniffer @Inject constructor(
     private val perTabSeen = ConcurrentHashMap<String, MutableSet<String>>()
     private val perTabBuffer = ConcurrentHashMap<String, MutableList<SniffedResource>>()
     private val perTabFlushJobs = ConcurrentHashMap<String, Job>()
+    private val perTabGeneration = ConcurrentHashMap<String, AtomicLong>()
+    private val perTabUnknownProbes = ConcurrentHashMap<String, MutableSet<String>>()
 
     override fun observeResources(tabId: String): StateFlow<List<SniffedResource>> =
         flowFor(tabId).asStateFlow()
@@ -164,10 +167,26 @@ class DefaultResourceSniffer @Inject constructor(
         referer: String,
         headers: Map<String, String>,
     ) {
-        val type = ResourceClassifier.classify(url, mimeType) ?: return
+        val type = ResourceClassifier.classify(url, mimeType)
         val normalized = ResourceClassifier.normalizeUrl(url)
         if (normalized.isEmpty()) return
+        if (type == null) {
+            maybeProbeUnknown(tabId, normalized, pageUrl, referer, headers)
+            return
+        }
+        recordResource(tabId, normalized, type, mimeType, pageUrl, referer, headers)
+    }
 
+    private fun recordResource(
+        tabId: String,
+        normalized: String,
+        type: ResourceType,
+        mimeType: String,
+        pageUrl: String,
+        referer: String,
+        headers: Map<String, String>,
+        size: Long = -1L,
+    ) {
         // Avoid noisy tiny tracking pixel names
         val lower = normalized.lowercase()
         if (type == ResourceType.Image &&
@@ -183,20 +202,23 @@ class DefaultResourceSniffer @Inject constructor(
             url = normalized,
             type = type,
             mime = mimeType,
+            size = size,
             pageUrl = pageUrl,
             referer = referer,
             requestHeaders = headers,
         )
+        val generation = generation(tabId)
         enqueueBuffered(tabId, resource)
 
         if (type == ResourceType.M3U8) {
-            enrichM3u8Async(tabId, resource)
-        } else {
-            probeHeadAsync(tabId, resource)
+            enrichM3u8Async(tabId, resource, generation)
+        } else if (size <= 0L) {
+            probeHeadAsync(tabId, resource, generation)
         }
     }
 
     private fun enqueueBuffered(tabId: String, resource: SniffedResource) {
+        val generation = generation(tabId)
         val buf = perTabBuffer.getOrPut(tabId) { mutableListOf() }
         synchronized(buf) {
             if (buf.size < 200) buf.add(0, resource)
@@ -205,30 +227,96 @@ class DefaultResourceSniffer @Inject constructor(
         if (existingJob?.isActive == true) return
         val job = scope.launch {
             delay(FLUSH_THROTTLE_MS)
+            if (!isCurrentGeneration(tabId, generation)) return@launch
             val batch = synchronized(buf) {
                 if (buf.isEmpty()) return@launch
                 val copy = buf.toList()
                 buf.clear()
                 copy
             }
-            flowFor(tabId).update { current ->
+            val flow = perTabFlows[tabId] ?: return@launch
+            flow.update { current ->
                 (batch + current).take(200)
             }
         }
         perTabFlushJobs[tabId] = job
     }
 
-    private fun enrichM3u8Async(tabId: String, resource: SniffedResource) {
+    private fun maybeProbeUnknown(
+        tabId: String,
+        url: String,
+        pageUrl: String,
+        referer: String,
+        headers: Map<String, String>,
+    ) {
+        if (!url.startsWith("http://", ignoreCase = true) &&
+            !url.startsWith("https://", ignoreCase = true)
+        ) {
+            return
+        }
+        val extension = ResourceClassifier.extractExtension(url)
+        if (extension in NON_MEDIA_EXTENSIONS) return
+        val accept = headers.entries
+            .firstOrNull { it.key.equals("Accept", ignoreCase = true) }
+            ?.value
+            ?.lowercase()
+            .orEmpty()
+        if (NON_MEDIA_ACCEPT_MARKERS.any { accept.contains(it) }) return
+
+        val probes = perTabUnknownProbes.getOrPut(tabId) { ConcurrentHashMap.newKeySet() }
+        if (!probes.add(url)) return
+        val generation = generation(tabId)
+        scope.launch {
+            try {
+                probeSemaphore.withPermit {
+                    if (!isCurrentGeneration(tabId, generation)) return@withPermit
+                    runCatching {
+                        val req = buildRequest(url, referer, headers).head().build()
+                        okHttpClient.newCall(req).execute().use { resp ->
+                            if (!resp.isSuccessful || !isCurrentGeneration(tabId, generation)) {
+                                return@use
+                            }
+                            val mime = resp.header("Content-Type").orEmpty().substringBefore(';').trim()
+                            val size = resp.header("Content-Length")?.toLongOrNull() ?: -1L
+                            val resourceType = ResourceClassifier.classify(url, mime) ?: return@use
+                            if (resourceType == ResourceType.Image &&
+                                size in 1 until ResourceClassifier.MIN_IMAGE_BYTES
+                            ) {
+                                return@use
+                            }
+                            recordResource(
+                                tabId = tabId,
+                                normalized = url,
+                                type = resourceType,
+                                mimeType = mime,
+                                pageUrl = pageUrl,
+                                referer = referer,
+                                headers = headers,
+                                size = size,
+                            )
+                        }
+                    }
+                }
+            } finally {
+                perTabUnknownProbes[tabId]?.remove(url)
+            }
+        }
+    }
+
+    private fun enrichM3u8Async(tabId: String, resource: SniffedResource, generation: Long) {
         scope.launch {
             probeSemaphore.withPermit {
+                if (!isCurrentGeneration(tabId, generation)) return@withPermit
                 runCatching {
                     val req = buildRequest(resource.url, resource.referer, resource.requestHeaders).build()
                     okHttpClient.newCall(req).execute().use { resp ->
-                        if (!resp.isSuccessful) return@use
+                        if (!resp.isSuccessful || !isCurrentGeneration(tabId, generation)) return@use
                         val body = resp.body.string()
+                        val bodyLength = resp.header("Content-Length")?.toLongOrNull() ?: -1L
                         val meta = ResourceClassifier.parseM3u8Meta(body, resource.url)
                         updateResource(tabId, resource.url) { cur ->
                             cur.copy(
+                                size = if (cur.size > 0L) cur.size else bodyLength,
                                 variants = meta.variants,
                                 isProtected = meta.isProtected,
                                 isLive = meta.isLive,
@@ -240,15 +328,16 @@ class DefaultResourceSniffer @Inject constructor(
         }
     }
 
-    private fun probeHeadAsync(tabId: String, resource: SniffedResource) {
+    private fun probeHeadAsync(tabId: String, resource: SniffedResource, generation: Long) {
         scope.launch {
             probeSemaphore.withPermit {
+                if (!isCurrentGeneration(tabId, generation)) return@withPermit
                 runCatching {
                     val req = buildRequest(resource.url, resource.referer, resource.requestHeaders)
                         .head()
                         .build()
                     okHttpClient.newCall(req).execute().use { resp ->
-                        if (!resp.isSuccessful) return@use
+                        if (!resp.isSuccessful || !isCurrentGeneration(tabId, generation)) return@use
                         val len = resp.header("Content-Length")?.toLongOrNull() ?: -1L
                         val mime = resp.header("Content-Type").orEmpty().substringBefore(';').trim()
                         if (resource.type == ResourceType.Image && len in 1 until ResourceClassifier.MIN_IMAGE_BYTES) {
@@ -298,24 +387,46 @@ class DefaultResourceSniffer @Inject constructor(
     }
 
     override fun clearTab(tabId: String) {
+        bumpGeneration(tabId)
         perTabFlushJobs.remove(tabId)?.cancel()
         perTabBuffer[tabId]?.let { synchronized(it) { it.clear() } }
         perTabSeen[tabId]?.clear()
         perTabFlows[tabId]?.value = emptyList()
+        perTabUnknownProbes.remove(tabId)
     }
 
     override fun removeTab(tabId: String) {
+        bumpGeneration(tabId)
+        perTabGeneration.remove(tabId)
         perTabFlushJobs.remove(tabId)?.cancel()
         perTabBuffer.remove(tabId)
         perTabSeen.remove(tabId)
         perTabFlows.remove(tabId)
+        perTabUnknownProbes.remove(tabId)
     }
 
     private fun flowFor(tabId: String): MutableStateFlow<List<SniffedResource>> =
         perTabFlows.getOrPut(tabId) { MutableStateFlow(emptyList()) }
 
+    private fun generation(tabId: String): Long =
+        perTabGeneration.computeIfAbsent(tabId) { AtomicLong(0L) }.get()
+
+    private fun bumpGeneration(tabId: String) {
+        perTabGeneration.computeIfAbsent(tabId) { AtomicLong(0L) }.incrementAndGet()
+    }
+
+    private fun isCurrentGeneration(tabId: String, generation: Long): Boolean =
+        perTabGeneration[tabId]?.get() == generation
+
     companion object {
         private const val FLUSH_THROTTLE_MS = 300L
+        private val NON_MEDIA_EXTENSIONS = setOf(
+            "html", "htm", "js", "mjs", "css", "json", "xml", "map", "svg", "ico",
+            "woff", "woff2", "ttf", "otf", "txt", "pdf",
+        )
+        private val NON_MEDIA_ACCEPT_MARKERS = setOf(
+            "text/html", "text/css", "javascript", "application/json", "image/",
+        )
         const val DOM_SCAN_JS = """
             (function() {
                 if (window.__qiSnifferInstalled) return;

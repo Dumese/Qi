@@ -62,6 +62,12 @@
     <string name="settings_site_force_dark">強制深色</string>
     <string name="settings_site_allow_external_apps">一律允許開啟外部應用程式</string>
     <string name="settings_site_location_policy">定位策略</string>
+    <string name="settings_site_camera_permission">相機權限</string>
+    <string name="settings_site_microphone_permission">麥克風權限</string>
+    <string name="settings_site_notification_permission">通知權限</string>
+    <string name="settings_permission_ask">每次詢問</string>
+    <string name="settings_permission_allow">允許</string>
+    <string name="settings_permission_deny">拒絕</string>
     <string name="settings_filter_name">名稱</string>
     <string name="settings_filter_url">URL</string>
     <string name="settings_save">儲存</string>
@@ -74,6 +80,7 @@
     <string name="settings_range_all">全部時間</string>
     <string name="settings_clear_cookies_all_time_note">注意：Cookie 與快取將清除全部時間的資料。</string>
     <string name="settings_data_cleared">已清除瀏覽資料</string>
+    <string name="settings_clear_failed">清除資料失敗：%1$s</string>
     <string name="settings_bookmarks_imported_count">已匯入 %1$d 筆書籤</string>
     <string name="settings_backup_error">操作失敗：%1$s</string>
     <string name="settings_backup_invalid">備份檔案格式無效</string>

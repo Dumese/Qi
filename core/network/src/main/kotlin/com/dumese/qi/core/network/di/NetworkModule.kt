@@ -1,6 +1,7 @@
 package com.dumese.qi.core.network.di
 
 import com.dumese.qi.core.proxy.ProxyController
+import com.dumese.qi.core.common.url.ProxyBypass
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -25,7 +26,7 @@ object NetworkModule {
             object : ProxySelector() {
                 override fun select(uri: URI?): List<Proxy> {
                     val host = uri?.host?.lowercase().orEmpty()
-                    if (host == "localhost" || host == "127.0.0.1" || host.endsWith(".tianditu.gov.cn")) {
+                    if (ProxyBypass.shouldBypassProxy(host)) {
                         return listOf(Proxy.NO_PROXY)
                     }
                     return listOf(proxyController.activeJavaProxy() ?: Proxy.NO_PROXY)

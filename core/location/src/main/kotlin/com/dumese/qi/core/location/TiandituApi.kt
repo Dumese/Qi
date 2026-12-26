@@ -2,9 +2,11 @@ package com.dumese.qi.core.location
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 
@@ -54,13 +56,24 @@ object TiandituApi {
     }
 
     fun buildSearchUrl(query: String, key: String, mapBound: String = "-180,-90,180,90"): String {
-        val postStr = """{"keyWord":"${query.replace("\"", "")}","level":12,"mapBound":"$mapBound","queryType":1,"start":0,"count":10}"""
+        val postStr = buildJsonObject {
+            put("keyWord", query)
+            put("level", 12)
+            put("mapBound", mapBound)
+            put("queryType", 1)
+            put("start", 0)
+            put("count", 10)
+        }.toString()
         val encoded = URLEncoder.encode(postStr, StandardCharsets.UTF_8.name())
         return "https://api.tianditu.gov.cn/v2/search?postStr=$encoded&type=query&tk=${URLEncoder.encode(key, StandardCharsets.UTF_8.name())}"
     }
 
     fun buildReverseGeocodeUrl(latitude: Double, longitude: Double, key: String): String {
-        val postStr = """{"lon":$longitude,"lat":$latitude,"ver":1}"""
+        val postStr = buildJsonObject {
+            put("lon", longitude)
+            put("lat", latitude)
+            put("ver", 1)
+        }.toString()
         val encoded = URLEncoder.encode(postStr, StandardCharsets.UTF_8.name())
         return "https://api.tianditu.gov.cn/geocoder?postStr=$encoded&type=geocode&tk=${URLEncoder.encode(key, StandardCharsets.UTF_8.name())}"
     }

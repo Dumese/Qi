@@ -107,7 +107,7 @@ interface BookmarkDao {
 @Dao
 interface HistoryDao {
     @Query("SELECT * FROM history ORDER BY lastVisitAt DESC LIMIT :limit")
-    fun observeRecent(limit: Int = 500): Flow<List<HistoryEntity>>
+    fun observeRecent(limit: Int = Int.MAX_VALUE): Flow<List<HistoryEntity>>
 
     @Query("SELECT * FROM history WHERE title LIKE '%' || :query || '%' OR url LIKE '%' || :query || '%' ORDER BY visitCount DESC, lastVisitAt DESC LIMIT :limit")
     suspend fun search(query: String, limit: Int = 20): List<HistoryEntity>
@@ -168,8 +168,38 @@ interface DownloadDao {
     @Query("UPDATE download_tasks SET status = 'Queued' WHERE status = 'Running'")
     suspend fun resetRunningToQueued()
 
+    @Query("UPDATE download_tasks SET status = 'Queued', error = NULL WHERE status IN ('Running', 'Merging')")
+    suspend fun resetInterruptedToQueued()
+
+    @Query("UPDATE download_tasks SET status = 'Paused' WHERE status IN ('Queued', 'Running', 'Merging')")
+    suspend fun pauseActiveAndQueued()
+
+    @Query("UPDATE download_tasks SET status = 'Queued', error = NULL WHERE id = :id AND status = 'Paused'")
+    suspend fun resumePausedTask(id: Long): Int
+
+    @Query("UPDATE download_tasks SET status = 'Queued', error = NULL WHERE id = :id AND status IN ('Failed', 'Cancelled')")
+    suspend fun retryTask(id: Long): Int
+
+    @Query("UPDATE download_tasks SET status = 'Queued', error = NULL WHERE status = 'Paused'")
+    suspend fun resumeAllPaused(): Int
+
+    @Query("SELECT EXISTS(SELECT 1 FROM download_tasks WHERE status IN ('Queued', 'Running', 'Merging', 'Paused'))")
+    suspend fun hasForegroundTasks(): Boolean
+
+    @Query("SELECT id FROM download_tasks WHERE status = 'Completed' AND createdAt >= :sinceTimestamp")
+    suspend fun getCompletedIdsSince(sinceTimestamp: Long): List<Long>
+
+    @Query("SELECT id FROM download_tasks WHERE status IN ('Completed', 'Failed', 'Cancelled') AND createdAt >= :sinceTimestamp")
+    suspend fun getInactiveIdsSince(sinceTimestamp: Long): List<Long>
+
+    @Query("SELECT * FROM download_tasks WHERE isIncognito = 1")
+    suspend fun getIncognitoTasks(): List<DownloadTaskEntity>
+
     @Query("UPDATE download_tasks SET downloadedBytes = :downloadedBytes WHERE id = :id")
     suspend fun updateDownloadedBytes(id: Long, downloadedBytes: Long)
+
+    @Query("UPDATE download_tasks SET destUri = NULL WHERE id = :id")
+    suspend fun clearDestUri(id: Long)
 
     @Query("DELETE FROM download_tasks WHERE id = :id")
     suspend fun deleteTask(id: Long)
@@ -187,11 +217,34 @@ interface DownloadDao {
     suspend fun deleteChunks(taskId: Long)
 
     @Transaction
+    suspend fun deleteTaskCascade(taskId: Long) {
+        deleteChunks(taskId)
+        deleteTask(taskId)
+    }
+
+    @Transaction
     suspend fun replaceChunks(taskId: Long, chunks: List<DownloadChunkEntity>) {
         deleteChunks(taskId)
         if (chunks.isNotEmpty()) {
             insertChunks(chunks)
         }
+    }
+
+    @Transaction
+    suspend fun clearCompletedSince(sinceTimestamp: Long): Int {
+        val ids = getCompletedIdsSince(sinceTimestamp)
+        ids.forEach { id ->
+            deleteChunks(id)
+            deleteTask(id)
+        }
+        return ids.size
+    }
+
+    @Transaction
+    suspend fun clearInactiveSince(sinceTimestamp: Long): Int {
+        val ids = getInactiveIdsSince(sinceTimestamp)
+        ids.forEach { id -> deleteTaskCascade(id) }
+        return ids.size
     }
 }
 
@@ -211,6 +264,9 @@ interface SiteSettingDao {
 
     @Query("DELETE FROM site_settings WHERE host = :host")
     suspend fun delete(host: String)
+
+    @Query("DELETE FROM site_settings")
+    suspend fun deleteAll()
 }
 
 @Dao
@@ -229,6 +285,12 @@ interface FilterListDao {
 
     @Query("DELETE FROM filter_lists WHERE id = :id")
     suspend fun delete(id: Long)
+
+    @Query("DELETE FROM filter_lists WHERE builtIn = 0")
+    suspend fun deleteAllCustom()
+
+    @Query("DELETE FROM filter_lists")
+    suspend fun deleteAll()
 }
 
 @Dao
@@ -244,6 +306,16 @@ interface ProxyDao {
 
     @Update
     suspend fun updateSubscription(entity: ProxySubscriptionEntity)
+
+    @Query(
+        """
+        UPDATE proxy_subscriptions
+        SET lastAttemptAt = :attemptAt,
+            lastUpdatedAt = COALESCE(:updatedAt, lastUpdatedAt)
+        WHERE id = :id
+        """,
+    )
+    suspend fun recordSubscriptionRefresh(id: Long, attemptAt: Long, updatedAt: Long?)
 
     @Query("DELETE FROM proxy_subscriptions WHERE id = :id")
     suspend fun deleteSubscription(id: Long)
@@ -271,6 +343,29 @@ interface ProxyDao {
 
     @Query("DELETE FROM proxy_nodes WHERE subscriptionId = :subscriptionId")
     suspend fun deleteNodesBySubscription(subscriptionId: Long)
+
+    @Query("DELETE FROM proxy_subscriptions")
+    suspend fun deleteAllSubscriptions()
+
+    @Query("DELETE FROM proxy_nodes")
+    suspend fun deleteAllNodes()
+
+    @Transaction
+    suspend fun replaceSubscriptionNodes(
+        subscriptionId: Long,
+        entities: List<ProxyNodeEntity>,
+    ) {
+        deleteNodesBySubscription(subscriptionId)
+        if (entities.isNotEmpty()) {
+            insertNodes(entities)
+        }
+    }
+
+    @Transaction
+    suspend fun deleteSubscriptionWithNodes(id: Long) {
+        deleteNodesBySubscription(id)
+        deleteSubscription(id)
+    }
 }
 
 @Dao
@@ -289,6 +384,9 @@ interface LocationProfileDao {
 
     @Query("DELETE FROM location_profiles WHERE id = :id")
     suspend fun delete(id: Long)
+
+    @Query("DELETE FROM location_profiles")
+    suspend fun deleteAll()
 }
 
 @Dao
@@ -307,4 +405,7 @@ interface SearchEngineDao {
 
     @Query("DELETE FROM search_engines WHERE id = :id")
     suspend fun delete(id: Long)
+
+    @Query("DELETE FROM search_engines WHERE builtIn = 0")
+    suspend fun deleteAllCustom()
 }

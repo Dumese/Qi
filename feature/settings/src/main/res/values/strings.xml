@@ -62,6 +62,12 @@
     <string name="settings_site_force_dark">Force dark</string>
     <string name="settings_site_allow_external_apps">Always allow external apps</string>
     <string name="settings_site_location_policy">Location policy</string>
+    <string name="settings_site_camera_permission">Camera permission</string>
+    <string name="settings_site_microphone_permission">Microphone permission</string>
+    <string name="settings_site_notification_permission">Notification permission</string>
+    <string name="settings_permission_ask">Ask</string>
+    <string name="settings_permission_allow">Allow</string>
+    <string name="settings_permission_deny">Deny</string>
     <string name="settings_filter_name">Name</string>
     <string name="settings_filter_url">URL</string>
     <string name="settings_save">Save</string>
@@ -74,6 +80,7 @@
     <string name="settings_range_all">All time</string>
     <string name="settings_clear_cookies_all_time_note">Cookies and cache will be cleared for all time.</string>
     <string name="settings_data_cleared">Browsing data cleared</string>
+    <string name="settings_clear_failed">Failed to clear data: %1$s</string>
     <string name="settings_bookmarks_imported_count">Imported %1$d bookmarks</string>
     <string name="settings_backup_error">Operation failed: %1$s</string>
     <string name="settings_backup_invalid">Invalid backup file format</string>

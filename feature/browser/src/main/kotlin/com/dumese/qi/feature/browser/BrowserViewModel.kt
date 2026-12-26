@@ -22,6 +22,7 @@ import com.dumese.qi.core.model.AddressSuggestion
 import com.dumese.qi.core.model.ClearDataType
 import com.dumese.qi.core.model.ClearTimeRange
 import com.dumese.qi.core.model.NewDownloadRequest
+import com.dumese.qi.core.model.PermissionPolicy
 import com.dumese.qi.core.model.ProxyMode
 import com.dumese.qi.core.model.ProxyRuntimeState
 import com.dumese.qi.core.model.SearchEngine
@@ -31,12 +32,14 @@ import com.dumese.qi.core.proxy.ProxyController
 import com.dumese.qi.core.proxy.ProxyStatus
 import com.dumese.qi.core.sniffer.ResourceSniffer
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
@@ -91,6 +94,18 @@ class BrowserViewModel @Inject constructor(
     private val overrideSearchEngine = MutableStateFlow<SearchEngine?>(null)
     private val suggestions = MutableStateFlow<List<AddressSuggestion>>(emptyList())
     private var suggestionJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            var previousCount = tabManager.incognitoTabCount.value
+            tabManager.incognitoTabCount.collect { count ->
+                if (count == 0 && previousCount > 0) {
+                    downloadManager.clearIncognitoRecords()
+                }
+                previousCount = count
+            }
+        }
+    }
 
     val requests: SharedFlow<BrowserRequest> = tabManager.requests
 
@@ -260,9 +275,18 @@ class BrowserViewModel @Inject constructor(
 
     fun enqueueSimpleDownload(url: String, isIncognito: Boolean, onStarted: () -> Unit) {
         viewModelScope.launch {
+            val pageUrl = tabManager.activeTabState.value.url
+            val headers = buildMap {
+                val userAgent = tabManager.getActiveUserAgent()
+                if (userAgent.isNotBlank()) put("User-Agent", userAgent)
+                if (pageUrl.isNotBlank()) put("Referer", pageUrl)
+                val cookie = tabManager.getCookiesForUrl(url, isIncognito)
+                if (cookie.isNotBlank()) put("Cookie", cookie)
+            }
             downloadManager.enqueue(
                 NewDownloadRequest(
                     url = url,
+                    headers = headers,
                     threadCount = uiState.value.downloadThreads,
                     isIncognito = isIncognito,
                 ),
@@ -280,6 +304,46 @@ class BrowserViewModel @Inject constructor(
             adBlockEngine.setSiteWhitelisted(host, !nextEnabled)
             siteSettingRepository.upsert(existing.copy(adBlockEnabled = nextEnabled))
             tabManager.reload()
+        }
+    }
+
+    fun updatePermissionPolicy(
+        origin: String,
+        resources: List<String>,
+        policy: PermissionPolicy,
+    ) {
+        val host = UrlResolver.extractHost(origin).lowercase()
+        if (host.isBlank()) return
+        viewModelScope.launch {
+            val existing = siteSettingRepository.get(host) ?: SiteSetting(host = host)
+            val updated = if (policy == PermissionPolicy.Allow) {
+                existing.copy(
+                    cameraPermission = if (android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE in resources) {
+                        PermissionPolicy.Allow
+                    } else {
+                        existing.cameraPermission
+                    },
+                    microphonePermission = if (android.webkit.PermissionRequest.RESOURCE_AUDIO_CAPTURE in resources) {
+                        PermissionPolicy.Allow
+                    } else {
+                        existing.microphonePermission
+                    },
+                )
+            } else {
+                existing.copy(
+                    cameraPermission = if (android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE in resources) {
+                        policy
+                    } else {
+                        existing.cameraPermission
+                    },
+                    microphonePermission = if (android.webkit.PermissionRequest.RESOURCE_AUDIO_CAPTURE in resources) {
+                        policy
+                    } else {
+                        existing.microphonePermission
+                    },
+                )
+            }
+            siteSettingRepository.upsert(updated)
         }
     }
 
@@ -321,34 +385,31 @@ class BrowserViewModel @Inject constructor(
         }
     }
 
-    fun exitApp(onFinish: () -> Unit) {
+    fun exitApp(onFinish: () -> Unit, onError: (Throwable) -> Unit = {}) {
         viewModelScope.launch {
-            val hadIncognito = tabManager.incognitoTabCount.value > 0
-            tabManager.closeAllTabs(isIncognito = true)
-            if (hadIncognito) {
+            try {
+                tabManager.closeAllTabs(isIncognito = true)
                 downloadManager.clearIncognitoRecords()
-            }
-            var clearSet = emptySet<ClearDataType>()
-            userSettingsRepository.update {
-                clearSet = it.clearDataOnExit
-                it
-            }
-            if (ClearDataType.History in clearSet) {
-                historyRepository.clear(ClearTimeRange.All)
-            }
-            if (ClearDataType.CookiesAndSiteData in clearSet || ClearDataType.Cache in clearSet) {
-                tabManager.clearAllWebData(
-                    clearCookies = ClearDataType.CookiesAndSiteData in clearSet,
-                    clearCache = ClearDataType.Cache in clearSet,
-                )
-            }
-            if (ClearDataType.DownloadRecords in clearSet) {
-                downloadManager.tasks.value.filter { !it.isActive }.forEach {
-                    downloadManager.delete(it.id, deleteFile = false)
+                val clearSet = userSettingsRepository.userSettings.first().clearDataOnExit
+                if (ClearDataType.History in clearSet) {
+                    historyRepository.clear(ClearTimeRange.All)
                 }
+                if (ClearDataType.CookiesAndSiteData in clearSet || ClearDataType.Cache in clearSet) {
+                    tabManager.clearAllWebData(
+                        clearCookies = ClearDataType.CookiesAndSiteData in clearSet,
+                        clearCache = ClearDataType.Cache in clearSet,
+                    )
+                }
+                if (ClearDataType.DownloadRecords in clearSet) {
+                    downloadManager.clearRecords(sinceTimestamp = 0L)
+                }
+                proxyController.stopAndWait()
+                onFinish()
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                onError(error)
             }
-            proxyController.stop()
-            onFinish()
         }
     }
 

@@ -35,6 +35,8 @@
     <string name="browser_permission_message">%1$s 要求使用：%2$s</string>
     <string name="browser_location_message">%1$s 要求存取您的位置資訊。</string>
     <string name="browser_allow">允許</string>
+    <string name="browser_allow_once">僅此次允許</string>
+    <string name="browser_always_allow">一律允許</string>
     <string name="browser_deny">拒絕</string>
     <string name="browser_cancel">取消</string>
     <string name="browser_new_download_title">新增下載</string>
@@ -72,4 +74,5 @@
     <string name="browser_proxy_mode_rule">規則</string>
     <string name="browser_proxy_mode_global">全域</string>
     <string name="browser_proxy_mode_direct">直連</string>
+    <string name="browser_exit_cleanup_failed">結束前清除資料失敗：%1$s</string>
 </resources>

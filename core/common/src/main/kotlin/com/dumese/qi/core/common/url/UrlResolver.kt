@@ -1,5 +1,8 @@
 package com.dumese.qi.core.common.url
 
+import java.net.IDN
+import java.net.Inet6Address
+import java.net.InetAddress
 import java.net.URI
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -25,19 +28,20 @@ object UrlResolver {
 
     private val SCHEME_REGEX = Regex("^([a-zA-Z][a-zA-Z0-9+.-]*):(.*)$", RegexOption.DOT_MATCHES_ALL)
     private val IPV4_REGEX = Regex("^((25[0-5]|2[0-4]\\d|[01]?\\d\\d?)\\.){3}(25[0-5]|2[0-4]\\d|[01]?\\d\\d?)$")
-    private val IPV6_BRACKETED_REGEX = Regex("^\\[[0-9a-fA-F:]+\\]$")
+    private val DOMAIN_LABEL_REGEX = Regex("^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
     private val HOST_PORT_PATH_REGEX = Regex("^([^/?#]+)(?:([/?#].*))?$")
+    private val SPECIAL_USE_TLDS = setOf("localhost", "local", "test", "example", "invalid", "internal")
+    private val AUTHORITY_TERMINATORS = charArrayOf('/', '?', '#')
 
-    // Practical built-in subset of common IANA / ccTLD public suffixes for M1 offline resolution.
-    private val COMMON_TLDS = setOf(
-        "com", "org", "net", "edu", "gov", "mil", "int", "io", "dev", "app", "ai", "me", "co",
-        "info", "biz", "name", "pro", "tv", "cc", "xyz", "top", "site", "online", "tech", "store",
-        "club", "vip", "shop", "blog", "cloud", "page", "link", "live", "news", "wiki", "pub",
-        "fun", "win", "icu", "im", "fm", "ly", "gg", "so", "to", "sh", "la", "ws", "in", "it",
-        "de", "fr", "uk", "jp", "kr", "cn", "hk", "tw", "mo", "sg", "au", "ca", "us", "eu", "ru",
-        "br", "mx", "es", "nl", "se", "no", "fi", "dk", "pl", "ch", "at", "be", "cz", "tr", "id",
-        "th", "vn", "ph", "my", "nz", "za", "il", "ar", "cl", "ua", "gr", "pt", "ie", "hu", "ro",
-        "local", "test", "example",
+    private data class HostPort(
+        val host: String,
+        val portSuffix: String,
+    )
+
+    private data class AuthorityParts(
+        val userInfoPrefix: String,
+        val host: String,
+        val portSuffix: String,
     )
 
     fun resolve(rawInput: String): ResolvedInput {
@@ -54,11 +58,8 @@ object UrlResolver {
 
             if (scheme in ALLOWED_EXPLICIT_SCHEMES) {
                 return if (scheme == "http" || scheme == "https") {
-                    if (rest.startsWith("//") && rest.length > 2 && !trimmed.any { it.isWhitespace() }) {
-                        ResolvedInput.Url(trimmed)
-                    } else {
-                        ResolvedInput.Search(trimmed)
-                    }
+                    normalizeExplicitHttpUrl(trimmed)?.let(ResolvedInput::Url)
+                        ?: ResolvedInput.Search(trimmed)
                 } else {
                     ResolvedInput.Url(trimmed)
                 }
@@ -68,9 +69,9 @@ object UrlResolver {
                 return ResolvedInput.Search(trimmed)
             }
 
-            // Might be "localhost:3000", "example.com:8080/path", or IPv4 with port ("192.168.1.1:8080")
-            if (!trimmed.any { it.isWhitespace() } && looksLikeHostAndPort(trimmed)) {
-                return ResolvedInput.Url("https://$trimmed")
+            // Might be "localhost:3000", "example.com:8080/path", or a bare domain containing a colon in its path.
+            if (!trimmed.any { it.isWhitespace() }) {
+                normalizeBareCandidate(trimmed)?.let { return ResolvedInput.Url("https://$it") }
             }
 
             return ResolvedInput.Search(trimmed)
@@ -80,11 +81,8 @@ object UrlResolver {
             return ResolvedInput.Search(trimmed)
         }
 
-        return if (looksLikeHostOrDomain(trimmed)) {
-            ResolvedInput.Url("https://$trimmed")
-        } else {
-            ResolvedInput.Search(trimmed)
-        }
+        return normalizeBareCandidate(trimmed)?.let { ResolvedInput.Url("https://$it") }
+            ?: ResolvedInput.Search(trimmed)
     }
 
     fun buildSearchUrl(template: String, query: String): String {
@@ -101,12 +99,7 @@ object UrlResolver {
         if (trimmed.isEmpty() || trimmed.any { it.isWhitespace() }) return false
         val lower = trimmed.lowercase()
         return (lower.startsWith("http://") || lower.startsWith("https://")) &&
-            try {
-                val uri = URI(trimmed)
-                !uri.host.isNullOrBlank()
-            } catch (_: Exception) {
-                false
-            }
+            normalizeExplicitHttpUrl(trimmed) != null
     }
 
     fun isBlockedMainFrameScheme(url: String): Boolean {
@@ -116,70 +109,158 @@ object UrlResolver {
 
     fun extractHost(url: String): String {
         if (url.isBlank()) return ""
-        return try {
-            val uri = URI(url)
-            uri.host?.removePrefix("www.") ?: url
-        } catch (_: Exception) {
-            url
-        }
-    }
-
-    private fun looksLikeHostAndPort(candidate: String): Boolean {
-        val authority = HOST_PORT_PATH_REGEX.matchEntire(candidate)?.groupValues?.get(1) ?: return false
-        val portSeparator = authority.lastIndexOf(':')
-        if (portSeparator <= 0) return false
-        val host = authority.substring(0, portSeparator)
-        val portStr = authority.substring(portSeparator + 1)
-        val port = portStr.toIntOrNull() ?: return false
-        if (port !in 1..65535) return false
-        return isValidHost(host)
-    }
-
-    private fun looksLikeHostOrDomain(candidate: String): Boolean {
-        val authority = HOST_PORT_PATH_REGEX.matchEntire(candidate)?.groupValues?.get(1) ?: return false
-        val host = stripPort(authority) ?: return false
-        return isValidHost(host)
-    }
-
-    private fun stripPort(authority: String): String? {
-        if (authority.startsWith("[")) {
-            val closeBracket = authority.indexOf(']')
-            if (closeBracket < 0) return null
-            val host = authority.substring(0, closeBracket + 1)
-            val tail = authority.substring(closeBracket + 1)
-            if (tail.isEmpty()) return host
-            if (!tail.startsWith(":")) return null
-            val port = tail.substring(1).toIntOrNull() ?: return null
-            return if (port in 1..65535) host else null
-        }
-        val colon = authority.lastIndexOf(':')
-        return if (colon > 0) {
-            val port = authority.substring(colon + 1).toIntOrNull() ?: return null
-            if (port !in 1..65535) null else authority.substring(0, colon)
-        } else {
-            authority
-        }
-    }
-
-    private fun isValidHost(rawHost: String): Boolean {
-        val host = rawHost.lowercase()
-        if (host == "localhost") return true
-        if (IPV4_REGEX.matches(host)) return true
-        if (IPV6_BRACKETED_REGEX.matches(host)) return true
-
-        if (!host.contains('.')) return false
-        if (host.startsWith('.') || host.endsWith('.')) return false
-        val labels = host.split('.')
-        if (labels.any { label ->
-                label.isEmpty() ||
-                    label.startsWith('-') ||
-                    label.endsWith('-') ||
-                    !label.all { ch -> ch.isLetterOrDigit() || ch == '-' }
+        val trimmed = url.trim()
+        val separator = trimmed.indexOf("://")
+        if (separator >= 0) {
+            val authority = trimmed.substring(separator + 3).substringBeforeAny(AUTHORITY_TERMINATORS)
+            val hostPort = authority.substringAfterLast('@')
+            splitHostAndPort(hostPort)?.host?.let { host ->
+                return host.removePrefix("www.")
             }
-        ) {
+        }
+        return runCatching { URI(trimmed).host?.removePrefix("www.") }.getOrNull() ?: url
+    }
+
+    private fun normalizeExplicitHttpUrl(raw: String): String? {
+        val separator = raw.indexOf("://")
+        if (separator <= 0 || raw.any { it.isWhitespace() }) return null
+        val scheme = raw.substring(0, separator).lowercase()
+        if (scheme != "http" && scheme != "https") return null
+        val rest = raw.substring(separator + 3)
+        if (rest.isEmpty()) return null
+
+        val authorityEnd = rest.indexOfAny(AUTHORITY_TERMINATORS)
+            .let { if (it < 0) rest.length else it }
+        val authority = rest.substring(0, authorityEnd)
+        if (authority.isEmpty()) return null
+        val suffix = rest.substring(authorityEnd)
+        val parts = splitAuthority(authority) ?: return null
+        val normalizedHost = normalizeExplicitHost(parts.host) ?: return null
+        val normalizedAuthority = parts.userInfoPrefix + normalizedHost + parts.portSuffix
+        return if (normalizedAuthority == authority) {
+            raw
+        } else {
+            "$scheme://$normalizedAuthority$suffix"
+        }
+    }
+
+    private fun normalizeBareCandidate(candidate: String): String? {
+        val match = HOST_PORT_PATH_REGEX.matchEntire(candidate) ?: return null
+        val authority = match.groupValues[1]
+        val suffix = match.groupValues[2]
+        val hostPort = splitHostAndPort(authority) ?: return null
+        val normalizedHost = normalizeBareHost(hostPort.host) ?: return null
+        return normalizedHost + hostPort.portSuffix + suffix
+    }
+
+    private fun splitAuthority(authority: String): AuthorityParts? {
+        val at = authority.lastIndexOf('@')
+        val userInfoPrefix = if (at >= 0) authority.substring(0, at + 1) else ""
+        val hostPort = if (at >= 0) authority.substring(at + 1) else authority
+        val parsed = splitHostAndPort(hostPort) ?: return null
+        return AuthorityParts(
+            userInfoPrefix = userInfoPrefix,
+            host = parsed.host,
+            portSuffix = parsed.portSuffix,
+        )
+    }
+
+    private fun splitHostAndPort(hostPort: String): HostPort? {
+        if (hostPort.isEmpty()) return null
+        if (hostPort.startsWith("[")) {
+            val closeBracket = hostPort.indexOf(']')
+            if (closeBracket < 0) return null
+            val host = hostPort.substring(0, closeBracket + 1)
+            if (!isValidIpv6Bracket(host)) return null
+            val tail = hostPort.substring(closeBracket + 1)
+            if (tail.isEmpty()) return HostPort(host, "")
+            if (!tail.startsWith(":") || !isValidPort(tail.substring(1))) return null
+            return HostPort(host, tail)
+        }
+        val colon = hostPort.lastIndexOf(':')
+        if (colon < 0) return HostPort(hostPort, "")
+        if (colon == 0) return null
+        val port = hostPort.substring(colon + 1)
+        if (!isValidPort(port)) return null
+        return HostPort(
+            host = hostPort.substring(0, colon),
+            portSuffix = hostPort.substring(colon),
+        )
+    }
+
+    private fun isValidPort(rawPort: String): Boolean {
+        if (rawPort.isEmpty() || rawPort.length > 5 || !rawPort.all { it in '0'..'9' }) return false
+        return rawPort.toIntOrNull() in 1..65535
+    }
+
+    private fun isValidIpv6Bracket(raw: String): Boolean {
+        if (!raw.startsWith("[") || !raw.endsWith("]")) return false
+        val inner = raw.substring(1, raw.length - 1)
+        if (inner.isEmpty() || !inner.contains(':') || inner.contains('%')) return false
+        if (!inner.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' || it == ':' || it == '.' }) {
             return false
         }
+        return runCatching { InetAddress.getByName(inner) is Inet6Address }.getOrDefault(false)
+    }
+
+    private fun normalizeExplicitHost(rawHost: String): String? {
+        if (rawHost.startsWith("[")) {
+            return rawHost.takeIf(::isValidIpv6Bracket)
+        }
+        if (rawHost.isEmpty()) return null
+        val trailingDot = rawHost.endsWith('.')
+        val core = rawHost.removeSuffix(".")
+        if (core.isEmpty()) return null
+        val ascii = if (core.any { it.code > 0x7F }) {
+            idnToAscii(core) ?: return null
+        } else {
+            core.lowercase()
+        }
+        if (!isLooseAsciiHost(ascii)) return null
+        return ascii + if (trailingDot) "." else ""
+    }
+
+    private fun normalizeBareHost(rawHost: String): String? {
+        if (rawHost.startsWith("[")) {
+            return rawHost.takeIf(::isValidIpv6Bracket)
+        }
+        if (rawHost.isEmpty()) return null
+        val lowered = rawHost.lowercase()
+        val trailingDot = lowered.endsWith('.')
+        val core = lowered.removeSuffix(".")
+        if (core.isEmpty()) return null
+        if (core == "localhost") return core + if (trailingDot) "." else ""
+        if (IPV4_REGEX.matches(core)) return core + if (trailingDot) "." else ""
+
+        val ascii = idnToAscii(core) ?: return null
+        if (!isValidBareDomain(ascii)) return null
+        return ascii + if (trailingDot) "." else ""
+    }
+
+    private fun idnToAscii(host: String): String? =
+        runCatching {
+            IDN.toASCII(host, IDN.USE_STD3_ASCII_RULES).lowercase()
+        }.getOrNull()
+
+    private fun isLooseAsciiHost(host: String): Boolean {
+        if (host.length > 253) return false
+        val labels = host.split('.')
+        return labels.all { label ->
+            label.length in 1..63 &&
+                label.all { it in 'a'..'z' || it in '0'..'9' || it == '-' || it == '_' }
+        }
+    }
+
+    private fun isValidBareDomain(host: String): Boolean {
+        if (host.length > 253 || !host.contains('.')) return false
+        val labels = host.split('.')
+        if (labels.any { !DOMAIN_LABEL_REGEX.matches(it) }) return false
         val tld = labels.last()
-        return tld in COMMON_TLDS || tld.startsWith("xn--")
+        return tld in IanaTlds.SET || tld in SPECIAL_USE_TLDS
+    }
+
+    private fun String.substringBeforeAny(delimiters: CharArray): String {
+        val index = indexOfAny(delimiters)
+        return if (index < 0) this else substring(0, index)
     }
 }

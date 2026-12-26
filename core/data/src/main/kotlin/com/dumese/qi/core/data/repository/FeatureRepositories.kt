@@ -15,6 +15,7 @@ import com.dumese.qi.core.database.entity.SiteSettingEntity
 import com.dumese.qi.core.model.FilterList
 import com.dumese.qi.core.model.LocationProfile
 import com.dumese.qi.core.model.LocationSitePolicy
+import com.dumese.qi.core.model.PermissionPolicy
 import com.dumese.qi.core.model.ProxyNode
 import com.dumese.qi.core.model.ProxySubscription
 import com.dumese.qi.core.model.SearchEngine
@@ -99,6 +100,7 @@ interface ProxyRepository {
     suspend fun getNodes(): List<ProxyNode>
     suspend fun addSubscription(sub: ProxySubscription): Long
     suspend fun updateSubscription(sub: ProxySubscription)
+    suspend fun recordSubscriptionRefresh(id: Long, attemptAt: Long, updatedAt: Long?)
     suspend fun deleteSubscription(id: Long)
     suspend fun replaceSubscriptionNodes(subscriptionId: Long, nodes: List<ProxyNode>)
     suspend fun addNode(node: ProxyNode): Long
@@ -134,15 +136,23 @@ class DefaultProxyRepository @Inject constructor(
         dao.updateSubscription(sub.toEntity())
     }
 
+    override suspend fun recordSubscriptionRefresh(id: Long, attemptAt: Long, updatedAt: Long?) =
+        withContext(ioDispatcher) {
+            dao.recordSubscriptionRefresh(id, attemptAt, updatedAt)
+        }
+
     override suspend fun deleteSubscription(id: Long) = withContext(ioDispatcher) {
-        dao.deleteNodesBySubscription(id)
-        dao.deleteSubscription(id)
+        dao.deleteSubscriptionWithNodes(id)
     }
 
     override suspend fun replaceSubscriptionNodes(subscriptionId: Long, nodes: List<ProxyNode>) =
         withContext(ioDispatcher) {
-            dao.deleteNodesBySubscription(subscriptionId)
-            dao.insertNodes(nodes.mapIndexed { idx, n -> n.copy(subscriptionId = subscriptionId, position = idx).toEntity() })
+            dao.replaceSubscriptionNodes(
+                subscriptionId,
+                nodes.mapIndexed { idx, n ->
+                    n.copy(subscriptionId = subscriptionId, position = idx).toEntity()
+                },
+            )
         }
 
     override suspend fun addNode(node: ProxyNode): Long = withContext(ioDispatcher) {
@@ -255,6 +265,12 @@ private fun SiteSettingEntity.toDomain() = SiteSetting(
     locationPolicy = runCatching { LocationSitePolicy.valueOf(locationPolicy) }
         .getOrDefault(LocationSitePolicy.UseGlobal),
     locationProfileId = locationProfileId,
+    cameraPermission = runCatching { PermissionPolicy.valueOf(cameraPermission) }
+        .getOrDefault(PermissionPolicy.Ask),
+    microphonePermission = runCatching { PermissionPolicy.valueOf(microphonePermission) }
+        .getOrDefault(PermissionPolicy.Ask),
+    notificationPermission = runCatching { PermissionPolicy.valueOf(notificationPermission) }
+        .getOrDefault(PermissionPolicy.Ask),
 )
 
 private fun SiteSetting.toEntity() = SiteSettingEntity(
@@ -265,6 +281,9 @@ private fun SiteSetting.toEntity() = SiteSettingEntity(
     externalAppAllowed = externalAppAllowed,
     locationPolicy = locationPolicy.name,
     locationProfileId = locationProfileId,
+    cameraPermission = cameraPermission.name,
+    microphonePermission = microphonePermission.name,
+    notificationPermission = notificationPermission.name,
 )
 
 private fun FilterListEntity.toDomain() = FilterList(
@@ -296,6 +315,7 @@ private fun ProxySubscriptionEntity.toDomain() = ProxySubscription(
     updateIntervalHours = updateIntervalHours,
     updateViaProxy = updateViaProxy,
     lastUpdatedAt = lastUpdatedAt,
+    lastAttemptAt = lastAttemptAt,
 )
 
 private fun ProxySubscription.toEntity() = ProxySubscriptionEntity(
@@ -305,6 +325,7 @@ private fun ProxySubscription.toEntity() = ProxySubscriptionEntity(
     updateIntervalHours = updateIntervalHours,
     updateViaProxy = updateViaProxy,
     lastUpdatedAt = lastUpdatedAt,
+    lastAttemptAt = lastAttemptAt,
 )
 
 private fun ProxyNodeEntity.toDomain() = ProxyNode(

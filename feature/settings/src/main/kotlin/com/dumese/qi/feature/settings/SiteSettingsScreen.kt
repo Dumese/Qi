@@ -54,6 +54,7 @@ import com.dumese.qi.core.data.repository.LocationProfileRepository
 import com.dumese.qi.core.data.repository.SiteSettingRepository
 import com.dumese.qi.core.model.LocationProfile
 import com.dumese.qi.core.model.LocationSitePolicy
+import com.dumese.qi.core.model.PermissionPolicy
 import com.dumese.qi.core.model.SiteSetting
 import com.dumese.qi.core.ui.component.chromeCardPosition
 import com.dumese.qi.core.ui.component.chromeCardShape
@@ -236,6 +237,9 @@ private fun SiteSettingEditDialog(
     var darkOverride by remember(site) { mutableStateOf(site.forceDark) }
     var locPolicy by remember(site) { mutableStateOf(site.locationPolicy) }
     var locProfileId by remember(site) { mutableStateOf(site.locationProfileId) }
+    var cameraPermission by remember(site) { mutableStateOf(site.cameraPermission) }
+    var microphonePermission by remember(site) { mutableStateOf(site.microphonePermission) }
+    var notificationPermission by remember(site) { mutableStateOf(site.notificationPermission) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -275,6 +279,21 @@ private fun SiteSettingEditDialog(
                     Text(stringResource(R.string.settings_site_allow_external_apps), modifier = Modifier.weight(1f))
                     Switch(checked = externalAllowed, onCheckedChange = { externalAllowed = it })
                 }
+                PermissionPolicyField(
+                    label = stringResource(R.string.settings_site_camera_permission),
+                    value = cameraPermission,
+                    onValueChange = { cameraPermission = it },
+                )
+                PermissionPolicyField(
+                    label = stringResource(R.string.settings_site_microphone_permission),
+                    value = microphonePermission,
+                    onValueChange = { microphonePermission = it },
+                )
+                PermissionPolicyField(
+                    label = stringResource(R.string.settings_site_notification_permission),
+                    value = notificationPermission,
+                    onValueChange = { notificationPermission = it },
+                )
                 Text(
                     stringResource(R.string.settings_site_location_policy),
                     style = MaterialTheme.typography.labelLarge,
@@ -346,6 +365,9 @@ private fun SiteSettingEditDialog(
                             externalAppAllowed = externalAllowed,
                             locationPolicy = locPolicy,
                             locationProfileId = if (locPolicy == LocationSitePolicy.UseProfile) locProfileId else null,
+                            cameraPermission = cameraPermission,
+                            microphonePermission = microphonePermission,
+                            notificationPermission = notificationPermission,
                         ),
                     )
                 },

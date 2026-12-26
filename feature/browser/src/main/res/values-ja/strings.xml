@@ -35,6 +35,8 @@
     <string name="browser_permission_message">%1$s が次の使用を求めています：%2$s</string>
     <string name="browser_location_message">%1$s が位置情報へのアクセスを求めています。</string>
     <string name="browser_allow">許可</string>
+    <string name="browser_allow_once">今回のみ許可</string>
+    <string name="browser_always_allow">常に許可</string>
     <string name="browser_deny">拒否</string>
     <string name="browser_cancel">キャンセル</string>
     <string name="browser_new_download_title">新規ダウンロード</string>
@@ -72,4 +74,5 @@
     <string name="browser_proxy_mode_rule">ルール</string>
     <string name="browser_proxy_mode_global">グローバル</string>
     <string name="browser_proxy_mode_direct">ダイレクト</string>
+    <string name="browser_exit_cleanup_failed">終了前のデータ消去に失敗しました: %1$s</string>
 </resources>

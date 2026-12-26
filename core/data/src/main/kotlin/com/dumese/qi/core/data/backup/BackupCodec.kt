@@ -2,7 +2,14 @@ package com.dumese.qi.core.data.backup
 
 import com.dumese.qi.core.model.BackupPayload
 import com.dumese.qi.core.model.Bookmark
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import java.net.URI
+import java.util.Locale
+import java.time.DateTimeException
+import java.time.ZoneId
 
 /** Transport abstraction so M8 uses local SAF files and future WebDAV can plug in seamlessly. */
 interface BackupTransport {
@@ -139,6 +146,9 @@ object NetscapeBookmarkCodec {
 }
 
 object JsonBackupCodec {
+    const val CURRENT_SCHEMA_VERSION = 1
+    private const val MAX_BACKUP_BYTES = 20 * 1024 * 1024
+
     private val json = Json {
         prettyPrint = true
         ignoreUnknownKeys = true
@@ -148,6 +158,143 @@ object JsonBackupCodec {
     fun encode(payload: BackupPayload): String =
         json.encodeToString(BackupPayload.serializer(), payload)
 
-    fun decode(raw: String): BackupPayload =
-        json.decodeFromString(BackupPayload.serializer(), raw)
+    fun decode(raw: String): BackupPayload {
+        require(raw.toByteArray(Charsets.UTF_8).size <= MAX_BACKUP_BYTES) {
+            "Backup exceeds the maximum supported size"
+        }
+        val root = runCatching { json.parseToJsonElement(raw) }
+            .getOrElse { throw IllegalArgumentException("Malformed backup JSON", it) }
+        if (root !is JsonObject) {
+            throw IllegalArgumentException("Backup root must be a JSON object")
+        }
+        val versionElement = root["schemaVersion"] as? JsonPrimitive
+        val version = versionElement?.takeUnless { it.isString }?.content?.toIntOrNull()
+            ?: throw IllegalArgumentException("Backup schemaVersion is missing or invalid")
+        if (version != CURRENT_SCHEMA_VERSION) {
+            throw IllegalArgumentException(
+                "Unsupported backup schema version $version (supported: $CURRENT_SCHEMA_VERSION)",
+            )
+        }
+        val payload = try {
+            json.decodeFromString(BackupPayload.serializer(), raw)
+        } catch (error: SerializationException) {
+            throw IllegalArgumentException("Invalid backup payload: ${error.message}", error)
+        }
+        validate(payload)
+        return payload
+    }
+
+    fun validate(payload: BackupPayload) {
+        require(payload.schemaVersion == CURRENT_SCHEMA_VERSION) {
+            "Unsupported backup schema version ${payload.schemaVersion}"
+        }
+
+        val engineIds = mutableSetOf<Long>()
+        val engineNames = mutableSetOf<String>()
+        payload.customSearchEngines.forEach { engine ->
+            require(engine.id > 0L && engineIds.add(engine.id)) { "Duplicate or invalid search engine id" }
+            require(engine.name.isNotBlank()) { "Search engine name must not be blank" }
+            require(engineNames.add(engine.name.trim().lowercase(Locale.ROOT))) {
+                "Duplicate search engine name: ${engine.name}"
+            }
+            require(engine.template.contains("%s")) { "Search engine template must contain %s" }
+            require(isHttpUrlTemplate(engine.template)) { "Search engine template must use http or https" }
+        }
+
+        val hosts = mutableSetOf<String>()
+        payload.siteSettings.forEach { site ->
+            val host = site.host.trim().lowercase(Locale.ROOT)
+            require(host.isNotBlank() && host.length <= 255 && host.none { it.isWhitespace() }) {
+                "Invalid site host: ${site.host}"
+            }
+            require(hosts.add(host)) { "Duplicate site setting: $host" }
+        }
+
+        val filterUrls = mutableSetOf<String>()
+        payload.filterLists.forEach { list ->
+            require(list.name.isNotBlank()) { "Filter list name must not be blank" }
+            require(isHttpUrl(list.url)) { "Invalid filter list URL: ${list.url}" }
+            require(filterUrls.add(list.url.trim().lowercase(Locale.ROOT))) {
+                "Duplicate filter list URL: ${list.url}"
+            }
+        }
+
+        val subscriptionIds = mutableSetOf<Long>()
+        payload.proxySubscriptions.forEach { subscription ->
+            require(subscription.id >= 0L && subscriptionIds.add(subscription.id)) {
+                "Duplicate or invalid proxy subscription id"
+            }
+            require(subscription.name.isNotBlank()) { "Proxy subscription name must not be blank" }
+            require(isHttpUrl(subscription.url)) { "Invalid proxy subscription URL: ${subscription.url}" }
+            require(subscription.updateIntervalHours > 0) { "Proxy update interval must be positive" }
+        }
+
+        val nodeIds = mutableSetOf<Long>()
+        payload.proxyNodes.forEach { node ->
+            require(node.id >= 0L && nodeIds.add(node.id)) { "Duplicate or invalid proxy node id" }
+            require(node.name.isNotBlank() && node.protocol.isNotBlank()) {
+                "Proxy node name and protocol must not be blank"
+            }
+            val parsed = runCatching { json.parseToJsonElement(node.outboundJson) }.getOrNull()
+            require(parsed is JsonObject) { "Proxy node outboundJson must be a JSON object" }
+            val outboundType = parsed["type"] as? JsonPrimitive
+            require(outboundType != null && outboundType.isString && outboundType.content.isNotBlank()) {
+                "Proxy node outboundJson must contain a non-blank string type"
+            }
+        }
+
+        val profileIds = mutableSetOf<Long>()
+        payload.locationProfiles.forEach { profile ->
+            require(profile.id >= 0L && profileIds.add(profile.id)) {
+                "Duplicate or invalid location profile id"
+            }
+            require(profile.name.isNotBlank()) { "Location profile name must not be blank" }
+            require(profile.latitude.isFinite() && profile.latitude in -90.0..90.0) {
+                "Invalid latitude in location profile ${profile.name}"
+            }
+            require(profile.longitude.isFinite() && profile.longitude in -180.0..180.0) {
+                "Invalid longitude in location profile ${profile.name}"
+            }
+            require(profile.accuracy.isFinite() && profile.accuracy > 0f) {
+                "Invalid accuracy in location profile ${profile.name}"
+            }
+            require(profile.altitude.isFinite()) {
+                "Invalid altitude in location profile ${profile.name}"
+            }
+            if (profile.timeZone.isNotBlank()) {
+                try {
+                    ZoneId.of(profile.timeZone)
+                } catch (error: DateTimeException) {
+                    throw IllegalArgumentException(
+                        "Invalid time zone in location profile ${profile.name}",
+                        error,
+                    )
+                }
+            }
+            if (profile.locale.isNotBlank()) {
+                val normalized = try {
+                    Locale.Builder().setLanguageTag(profile.locale).build().toLanguageTag()
+                } catch (error: RuntimeException) {
+                    throw IllegalArgumentException(
+                        "Invalid locale in location profile ${profile.name}",
+                        error,
+                    )
+                }
+                require(normalized.equals(profile.locale, ignoreCase = true)) {
+                    "Invalid locale in location profile ${profile.name}"
+                }
+            }
+        }
+    }
+
+    private fun isHttpUrlTemplate(value: String): Boolean {
+        val candidate = value.replace("%s", "test")
+        return isHttpUrl(candidate)
+    }
+
+    private fun isHttpUrl(value: String): Boolean = runCatching {
+        val uri = URI(value.trim())
+        (uri.scheme.equals("http", ignoreCase = true) || uri.scheme.equals("https", ignoreCase = true)) &&
+            !uri.host.isNullOrBlank()
+    }.getOrDefault(false)
 }

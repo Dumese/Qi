@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!--
+      Qi is a general-purpose browser and must open user-entered localhost/LAN
+      HTTP pages (for example 10.0.2.2, 192.168.x.x and router admin pages).
+      Android's network security config cannot express private IPv4/IPv6 CIDR
+      ranges, and WebView honors this platform policy globally. Host validation
+      and URL handling remain under the browser's URL policy; schemeless input
+      still upgrades to HTTPS by default.
+    -->
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

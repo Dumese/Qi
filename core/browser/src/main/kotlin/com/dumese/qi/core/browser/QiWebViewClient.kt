@@ -21,6 +21,7 @@ class QiWebViewClient(
     private val onPageStartedCallback: (url: String) -> Unit = {},
     private val onPageFinishedCallback: (url: String, title: String) -> Unit = { _, _ -> },
     private val onCleanMainFrameUrl: (url: String) -> String = { it },
+    private val onInterceptMainFrameUrl: (WebView, String) -> Boolean = { _, _ -> false },
     private val onShouldBlockRequest: (url: String, pageUrl: String, type: AdResourceType) -> Boolean = { _, _, _ -> false },
     private val onObserveRequest: (url: String, mime: String, pageUrl: String, headers: Map<String, String>) -> Unit = { _, _, _, _ -> },
     private val onBlockedIncrement: () -> Unit = {},
@@ -45,9 +46,12 @@ class QiWebViewClient(
             if (request.isForMainFrame) {
                 val cleaned = onCleanMainFrameUrl(url)
                 if (cleaned != url) {
-                    view.loadUrl(cleaned)
+                    if (!onInterceptMainFrameUrl(view, cleaned)) {
+                        view.loadUrl(cleaned)
+                    }
                     return true
                 }
+                if (onInterceptMainFrameUrl(view, cleaned)) return true
             }
             return false
         }
@@ -56,11 +60,13 @@ class QiWebViewClient(
             return false
         }
 
+        val headers = request.requestHeaders.orEmpty()
+        val referer = headers.entries.firstOrNull { it.key.equals("Referer", ignoreCase = true) }?.value.orEmpty()
         if (scheme == "intent") {
-            return handleIntentScheme(view, url)
+            return handleIntentScheme(view, url, request.isForMainFrame, referer)
         }
 
-        return handleGenericExternalScheme(view, url)
+        return handleGenericExternalScheme(view, url, request.isForMainFrame, referer)
     }
 
     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
@@ -96,7 +102,12 @@ class QiWebViewClient(
         }
     }
 
-    private fun handleIntentScheme(view: WebView, url: String): Boolean {
+    private fun handleIntentScheme(
+        view: WebView,
+        url: String,
+        isMainFrame: Boolean,
+        referer: String,
+    ): Boolean {
         val intent = try {
             Intent.parseUri(url, Intent.URI_INTENT_SCHEME).apply {
                 component = null
@@ -111,12 +122,20 @@ class QiWebViewClient(
         val pm = view.context.packageManager
         val resolveInfo = resolveActivityCompat(pm, intent)
         if (resolveInfo != null) {
-            val host = UrlResolver.extractHost(currentMainFrameUrl)
-            if (host.isNotEmpty() && onCheckExternalAppAllowed(host)) {
+            val host = resolveRequesterHost(isMainFrame, referer, url)
+            if (isMainFrame && host.isNotEmpty() && onCheckExternalAppAllowed(host)) {
                 runCatching { view.context.startActivity(intent) }
             } else {
                 val label = resolveInfo.loadLabel(pm).toString().ifBlank { intent.scheme.orEmpty() }
-                onExternalAppRequest(BrowserRequest.ExternalApp(url, intent, label, host))
+                onExternalAppRequest(
+                    BrowserRequest.ExternalApp(
+                        url = url,
+                        intent = intent,
+                        appLabel = label,
+                        host = host,
+                        allowRemember = isMainFrame,
+                    ),
+                )
             }
             return true
         }
@@ -128,7 +147,12 @@ class QiWebViewClient(
         return true
     }
 
-    private fun handleGenericExternalScheme(view: WebView, url: String): Boolean {
+    private fun handleGenericExternalScheme(
+        view: WebView,
+        url: String,
+        isMainFrame: Boolean,
+        referer: String,
+    ): Boolean {
         val intent = try {
             Intent.parseUri(url, Intent.URI_INTENT_SCHEME).apply {
                 component = null
@@ -143,15 +167,34 @@ class QiWebViewClient(
         val pm = view.context.packageManager
         val resolveInfo = resolveActivityCompat(pm, intent)
         if (resolveInfo != null) {
-            val host = UrlResolver.extractHost(currentMainFrameUrl)
-            if (host.isNotEmpty() && onCheckExternalAppAllowed(host)) {
+            val host = resolveRequesterHost(isMainFrame, referer, url)
+            if (isMainFrame && host.isNotEmpty() && onCheckExternalAppAllowed(host)) {
                 runCatching { view.context.startActivity(intent) }
             } else {
                 val label = resolveInfo.loadLabel(pm).toString().ifBlank { intent.scheme.orEmpty() }
-                onExternalAppRequest(BrowserRequest.ExternalApp(url, intent, label, host))
+                onExternalAppRequest(
+                    BrowserRequest.ExternalApp(
+                        url = url,
+                        intent = intent,
+                        appLabel = label,
+                        host = host,
+                        allowRemember = isMainFrame,
+                    ),
+                )
             }
         }
         return true
+    }
+
+    private fun resolveRequesterHost(
+        isMainFrame: Boolean,
+        referer: String,
+        targetUrl: String,
+    ): String {
+        if (isMainFrame) return UrlResolver.extractHost(currentMainFrameUrl)
+        val refererHost = UrlResolver.extractHost(referer)
+        if (refererHost.isNotBlank() && refererHost != referer) return refererHost
+        return UrlResolver.extractHost(targetUrl)
     }
 
     private fun resolveActivityCompat(pm: PackageManager, intent: Intent) =

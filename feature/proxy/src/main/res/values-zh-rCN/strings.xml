@@ -33,4 +33,6 @@
     <string name="proxy_delete_subscription_title">删除订阅？</string>
     <string name="proxy_delete_subscription_message">确定删除“%1$s”及其包含的所有节点吗？</string>
     <string name="proxy_test_node">单独测速</string>
+    <string name="proxy_auto_select_on">自动选择中</string>
+    <string name="proxy_subscription_refresh_failed">订阅更新失败，已保留原有节点。</string>
 </resources>

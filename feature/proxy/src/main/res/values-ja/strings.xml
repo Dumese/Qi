@@ -33,4 +33,6 @@
     <string name="proxy_delete_subscription_title">購読を削除しますか？</string>
     <string name="proxy_delete_subscription_message">「%1$s」と関連ノードをすべて削除しますか？</string>
     <string name="proxy_test_node">遅延を計測</string>
+    <string name="proxy_auto_select_on">自動選択中</string>
+    <string name="proxy_subscription_refresh_failed">購読を更新できませんでした。既存のノードは保持されています。</string>
 </resources>

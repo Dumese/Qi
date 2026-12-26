@@ -230,15 +230,14 @@ object ProxyShareLinkParser {
         val server = uri.host ?: return null
         val port = uri.port.takeIf { it > 0 } ?: 1080
         val name = uri.fragment?.let(::urlDecode)?.ifBlank { "$server:$port" } ?: "$server:$port"
+        val (username, password) = parseCredentials(uri.rawUserInfo)
         val outbound = buildJsonObject {
             put("type", "socks")
             put("tag", name)
             put("server", server)
             put("server_port", port)
-            uri.userInfo?.takeIf { it.isNotBlank() }?.let {
-                put("username", it.substringBefore(':'))
-                if (it.contains(':')) put("password", it.substringAfter(':'))
-            }
+            username?.takeIf { it.isNotBlank() }?.let { put("username", it) }
+            password?.takeIf { it.isNotBlank() }?.let { put("password", it) }
         }
         return ProxyNode(name = name, protocol = "SOCKS5", outboundJson = outbound.toString())
     }
@@ -249,11 +248,14 @@ object ProxyShareLinkParser {
         val isTls = uri.scheme.equals("https", ignoreCase = true)
         val port = uri.port.takeIf { it > 0 } ?: if (isTls) 443 else 80
         val name = uri.fragment?.let(::urlDecode)?.ifBlank { "$server:$port" } ?: "$server:$port"
+        val (username, password) = parseCredentials(uri.rawUserInfo)
         val outbound = buildJsonObject {
             put("type", "http")
             put("tag", name)
             put("server", server)
             put("server_port", port)
+            username?.takeIf { it.isNotBlank() }?.let { put("username", it) }
+            password?.takeIf { it.isNotBlank() }?.let { put("password", it) }
             if (isTls) put("tls", buildJsonObject { put("enabled", true) })
         }
         return ProxyNode(name = name, protocol = if (isTls) "HTTPS" else "HTTP", outboundJson = outbound.toString())
@@ -303,6 +305,26 @@ object ProxyShareLinkParser {
         }.toMap()
     }
 
+    private fun parseCredentials(rawUserInfo: String?): Pair<String?, String?> {
+        if (rawUserInfo.isNullOrBlank()) return null to null
+        val separator = rawUserInfo.indexOf(':')
+        return if (separator < 0) {
+            urlDecode(rawUserInfo).takeIf { it.isNotEmpty() } to null
+        } else {
+            urlDecode(rawUserInfo.substring(0, separator)).takeIf { it.isNotEmpty() } to
+                urlDecode(rawUserInfo.substring(separator + 1))
+        }
+    }
+
+    fun rewriteOutboundTag(outboundJson: String, newTag: String): String {
+        val tag = newTag.trim()
+        if (tag.isEmpty()) return outboundJson
+        return runCatching {
+            val obj = json.parseToJsonElement(outboundJson).jsonObject
+            JsonObject(obj + ("tag" to JsonPrimitive(tag))).toString()
+        }.getOrDefault(outboundJson)
+    }
+
     private fun urlDecode(s: String): String = runCatching {
         URLDecoder.decode(s, StandardCharsets.UTF_8.name())
     }.getOrDefault(s)
@@ -323,6 +345,7 @@ object ProxyShareLinkParser {
 
 object SingBoxConfigGenerator {
     private val json = Json { prettyPrint = true; ignoreUnknownKeys = true }
+    private val reservedTags = setOf("proxy", "auto", "direct", "block", "dns", "dns-out")
 
     fun generate(
         nodes: List<ProxyNode>,
@@ -332,11 +355,28 @@ object SingBoxConfigGenerator {
         password: String = "",
         preferredNodeTag: String? = null,
     ): String {
-        val nodeTags = nodes.map { it.name }.distinct()
-        val nodeOutbounds = nodes.mapNotNull { node ->
-            runCatching { json.parseToJsonElement(node.outboundJson).jsonObject }.getOrNull()
+        val usedTags = reservedTags.toMutableSet()
+        val validNodes = nodes.mapNotNull { node ->
+            val outbound = runCatching {
+                json.parseToJsonElement(node.outboundJson).jsonObject
+            }.getOrNull() ?: return@mapNotNull null
+            if (outbound["type"]?.jsonPrimitive?.contentOrNull.isNullOrBlank()) {
+                return@mapNotNull null
+            }
+            val baseTag = node.name.trim().take(120).ifBlank {
+                "node-${node.id}".takeIf { node.id > 0L } ?: "node"
+            }
+            val tag = allocateTag(baseTag, usedTags)
+            Triple(node, outbound, tag)
         }
-        val preferred = preferredNodeTag?.takeIf { it in nodeTags }
+        val nodeTags = validNodes.map { it.third }
+        val preferred = preferredNodeTag?.let { wanted ->
+            validNodes.firstOrNull { it.first.name == wanted }?.third
+                ?: validNodes.firstOrNull { it.third == wanted }?.third
+        }?.takeIf { it in nodeTags }
+        val nodeOutbounds = validNodes.map { (_, outbound, tag) ->
+            JsonObject(outbound + ("tag" to JsonPrimitive(tag)))
+        }
 
         val outbounds = buildJsonArray {
             add(
@@ -484,5 +524,15 @@ object SingBoxConfigGenerator {
             })
         }
         return json.encodeToString(JsonObject.serializer(), config)
+    }
+
+    private fun allocateTag(base: String, used: MutableSet<String>): String {
+        var candidate = base
+        var suffix = 2
+        while (!used.add(candidate)) {
+            candidate = "$base #$suffix"
+            suffix++
+        }
+        return candidate
     }
 }

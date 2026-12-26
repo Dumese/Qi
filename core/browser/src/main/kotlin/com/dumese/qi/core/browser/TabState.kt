@@ -93,6 +93,7 @@ sealed interface BrowserRequest {
         val intent: Intent,
         val appLabel: String,
         val host: String = "",
+        val allowRemember: Boolean = true,
     ) : BrowserRequest
 
     data class LongPress(

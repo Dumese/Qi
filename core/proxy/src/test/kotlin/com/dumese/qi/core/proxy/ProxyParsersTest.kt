@@ -1,6 +1,11 @@
 package com.dumese.qi.core.proxy
 
 import com.dumese.qi.core.model.ProxyMode
+import com.dumese.qi.core.model.ProxyNode
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -67,5 +72,88 @@ class ProxyParsersTest {
         )
         val selectorSection = preferredConfig.substringAfter("\"type\": \"selector\"").substringBefore("\"type\": \"urltest\"")
         assertTrue(selectorSection.indexOf("\"Tokyo\"") < selectorSection.indexOf("\"auto\""))
+    }
+
+    @Test
+    fun `parses authenticated http and socks proxies`() {
+        val http = ProxyShareLinkParser.parseSingleLink("http://alice:p%40ss@proxy.test:8080#Office")
+        assertNotNull(http)
+        val httpOutbound = Json.parseToJsonElement(http!!.outboundJson).jsonObject
+        assertEquals("alice", httpOutbound["username"]?.jsonPrimitive?.content)
+        assertEquals("p@ss", httpOutbound["password"]?.jsonPrimitive?.content)
+        assertEquals("Office", httpOutbound["tag"]?.jsonPrimitive?.content)
+
+        val socks = ProxyShareLinkParser.parseSingleLink("socks5://bob:s%3Acret@socks.test:1080#Local")
+        assertNotNull(socks)
+        val socksOutbound = Json.parseToJsonElement(socks!!.outboundJson).jsonObject
+        assertEquals("bob", socksOutbound["username"]?.jsonPrimitive?.content)
+        assertEquals("s:cret", socksOutbound["password"]?.jsonPrimitive?.content)
+    }
+
+    @Test
+    fun `generator rewrites tags and references only valid unique outbounds`() {
+        val nodes = listOf(
+            ProxyNode(
+                id = 1,
+                name = "Same",
+                protocol = "SOCKS5",
+                outboundJson = """{"type":"socks","tag":"stale-a","server":"a.test","server_port":1080}""",
+            ),
+            ProxyNode(
+                id = 2,
+                name = "Same",
+                protocol = "SOCKS5",
+                outboundJson = """{"type":"socks","tag":"stale-b","server":"b.test","server_port":1080}""",
+            ),
+            ProxyNode(
+                id = 3,
+                name = "proxy",
+                protocol = "HTTP",
+                outboundJson = """{"type":"http","tag":"stale-c","server":"c.test","server_port":8080}""",
+            ),
+            ProxyNode(
+                id = 4,
+                name = "Broken",
+                protocol = "HTTP",
+                outboundJson = """{"type":""",
+            ),
+        )
+        val config = Json.parseToJsonElement(
+            SingBoxConfigGenerator.generate(
+                nodes = nodes,
+                mode = ProxyMode.Global,
+                inboundPort = 10808,
+                preferredNodeTag = "Same",
+            ),
+        ).jsonObject
+        val outbounds = config["outbounds"]!!.jsonArray
+        val selector = outbounds.first {
+            it.jsonObject["type"]?.jsonPrimitive?.content == "selector"
+        }.jsonObject
+        val selectorRefs = selector["outbounds"]!!.jsonArray.map { it.jsonPrimitive.content }
+        assertEquals(listOf("Same", "auto", "Same #2", "proxy #2", "direct"), selectorRefs)
+
+        val outboundTags = outbounds.mapNotNull { element ->
+            val obj = element.jsonObject
+            if (obj["type"]?.jsonPrimitive?.content == "socks" ||
+                obj["type"]?.jsonPrimitive?.content == "http"
+            ) {
+                obj["tag"]?.jsonPrimitive?.content
+            } else {
+                null
+            }
+        }
+        assertEquals(setOf("Same", "Same #2", "proxy #2"), outboundTags.toSet())
+        assertTrue("stale-a" !in outboundTags)
+        assertTrue("Broken" !in selectorRefs)
+    }
+
+    @Test
+    fun `manual rename rewrites outbound tag`() {
+        val renamed = ProxyShareLinkParser.rewriteOutboundTag(
+            """{"type":"socks","tag":"old","server":"127.0.0.1","server_port":1080}""",
+            "ReviewSocks",
+        )
+        assertEquals("ReviewSocks", Json.parseToJsonElement(renamed).jsonObject["tag"]?.jsonPrimitive?.content)
     }
 }

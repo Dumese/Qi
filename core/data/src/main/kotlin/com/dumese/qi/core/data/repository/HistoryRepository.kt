@@ -14,7 +14,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 interface HistoryRepository {
-    fun observeRecent(limit: Int = 500): Flow<List<HistoryEntry>>
+    fun observeRecent(limit: Int = Int.MAX_VALUE): Flow<List<HistoryEntry>>
     suspend fun search(query: String, limit: Int = 20): List<HistoryEntry>
     suspend fun recordVisit(url: String, title: String)
     suspend fun restore(entry: HistoryEntry): Long

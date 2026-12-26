@@ -8,8 +8,11 @@
     <string name="downloads_cancel">取消</string>
     <string name="downloads_tab_active">进行中 %1$d</string>
     <string name="downloads_tab_completed">已完成</string>
+    <string name="downloads_tab_cancelled">已取消</string>
+    <string name="downloads_tab_cancelled_count">已取消 %1$d</string>
     <string name="downloads_empty_active">暂无进行中的下载</string>
     <string name="downloads_empty_completed">暂无已完成的下载</string>
+    <string name="downloads_empty_cancelled">暂无已取消的下载</string>
     <string name="downloads_pause">暂停</string>
     <string name="downloads_resume">继续</string>
     <string name="downloads_retry">重试</string>
@@ -25,6 +28,7 @@
     <string name="downloads_status_paused">已暂停</string>
     <string name="downloads_status_merging">合并中…</string>
     <string name="downloads_status_failed">失败</string>
+    <string name="downloads_status_cancelled">已取消</string>
     <string name="downloads_non_resumable">不可续传</string>
     <string name="downloads_search">搜索下载</string>
     <string name="downloads_search_hint">搜索文件名或链接</string>

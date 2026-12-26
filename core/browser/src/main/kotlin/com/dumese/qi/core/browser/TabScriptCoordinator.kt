@@ -7,6 +7,7 @@ import androidx.webkit.ScriptHandler
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.dumese.qi.core.adblock.AdBlockEngine
+import com.dumese.qi.core.common.url.ProxyBypass
 import com.dumese.qi.core.common.url.UrlResolver
 import com.dumese.qi.core.location.LocationSpoofer
 import com.dumese.qi.core.model.ProxyMode
@@ -33,12 +34,9 @@ internal class TabScriptCoordinator(
             if (shouldProxy && port != null) {
                 val config = ProxyConfig.Builder()
                     .addProxyRule("socks://127.0.0.1:$port")
-                    .addBypassRule("localhost")
-                    .addBypassRule("127.*")
-                    .addBypassRule("10.*")
-                    .addBypassRule("192.168.*")
-                    .addBypassRule("172.16.*")
-                    .addBypassRule("<-loopback>")
+                    .apply {
+                        ProxyBypass.webViewBypassRules().forEach(::addBypassRule)
+                    }
                     .build()
                 controller.setProxyOverride(config, { it.run() }, {})
             } else {
@@ -89,7 +87,12 @@ internal class TabScriptCoordinator(
         val js = "(function(){function inject(){if(document.getElementById('__qi_ab_css'))return;var s=document.createElement('style');s.id='__qi_ab_css';s.textContent='$escaped';(document.head||document.documentElement).appendChild(s);}if(document.head||document.documentElement){inject();}else{document.addEventListener('DOMContentLoaded',inject);}})();"
         runCatching {
             val host = UrlResolver.extractHost(url)
-            val rules = if (host.isNotBlank() && !host.contains('/')) setOf("https://$host", "http://$host", "*") else setOf("*")
+            val rules = if (host.isNotBlank() && !host.contains('/')) {
+                setOf("https://$host", "http://$host")
+            } else {
+                emptySet()
+            }
+            if (rules.isEmpty()) return
             val handler = WebViewCompat.addDocumentStartJavaScript(webView, js, rules)
             cosmeticScriptHandlers[tabId] = handler
         }

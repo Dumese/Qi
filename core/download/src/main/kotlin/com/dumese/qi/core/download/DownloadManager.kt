@@ -23,28 +23,36 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
 interface DownloadManager {
     val tasks: StateFlow<List<DownloadTask>>
+    val ready: StateFlow<Boolean>
     suspend fun enqueue(request: NewDownloadRequest): Long
+    suspend fun hasForegroundTasks(): Boolean
     fun pause(taskId: Long)
     fun resume(taskId: Long)
+    fun resumeAllPaused()
     fun cancel(taskId: Long)
     fun retry(taskId: Long)
-    fun delete(taskId: Long, deleteFile: Boolean)
-    fun deleteMany(taskIds: List<Long>, deleteFiles: Boolean)
-    fun clearCompleted(sinceTimestamp: Long = 0L)
+    suspend fun delete(taskId: Long, deleteFile: Boolean)
+    suspend fun deleteMany(taskIds: List<Long>, deleteFiles: Boolean)
+    suspend fun clearCompleted(sinceTimestamp: Long = 0L): Int
+    suspend fun clearRecords(sinceTimestamp: Long = 0L): Int
     fun pauseAllActive()
-    fun clearIncognitoRecords()
+    suspend fun clearIncognitoRecords(): Int
 }
 
 private data class LiveProgress(
@@ -69,12 +77,14 @@ class DefaultDownloadManager @Inject constructor(
     private val scheduleMutex = Mutex()
     private val activeJobs = mutableMapOf<Long, Job>()
     private val liveProgress = MutableStateFlow<Map<Long, LiveProgress>>(emptyMap())
+    private val initializationDone = MutableStateFlow(false)
+    private val databaseLoaded = MutableStateFlow(false)
 
     @Volatile
     private var maxConcurrentDownloads = 3
 
     override val tasks: StateFlow<List<DownloadTask>> = combine(
-        downloadDao.observeAllTasks(),
+        downloadDao.observeAllTasks().onEach { databaseLoaded.value = true },
         liveProgress,
     ) { entities, progressMap ->
         entities.map { entity ->
@@ -82,7 +92,11 @@ class DefaultDownloadManager @Inject constructor(
             entity.toDomain(
                 liveDownloaded = live?.downloadedBytes,
                 liveTotal = live?.totalBytes,
-                liveSpeed = if (entity.status == "Running") live?.speedBytesPerSec ?: 0L else 0L,
+                liveSpeed = if (entity.status == "Running" || entity.status == "Merging") {
+                    live?.speedBytesPerSec ?: 0L
+                } else {
+                    0L
+                },
             )
         }
     }.stateIn(
@@ -91,16 +105,29 @@ class DefaultDownloadManager @Inject constructor(
         initialValue = emptyList(),
     )
 
+    override val ready: StateFlow<Boolean> = combine(
+        initializationDone,
+        databaseLoaded,
+    ) { initialized, loaded -> initialized && loaded }
+        .stateIn(
+            scope = scope,
+            started = SharingStarted.Eagerly,
+            initialValue = false,
+        )
+
     init {
+        scope.launch {
+            downloadDao.resetInterruptedToQueued()
+            maxConcurrentDownloads = userSettingsDataStore.data.first()
+                .maxConcurrentDownloads.coerceIn(1, 8)
+            scheduleNext()
+            initializationDone.value = true
+        }
         scope.launch {
             userSettingsDataStore.data.collect { settings ->
                 maxConcurrentDownloads = settings.maxConcurrentDownloads.coerceIn(1, 8)
-                scheduleNext()
+                if (initializationDone.value) scheduleNext()
             }
-        }
-        scope.launch {
-            downloadDao.resetRunningToQueued()
-            scheduleNext()
         }
     }
 
@@ -136,20 +163,36 @@ class DefaultDownloadManager @Inject constructor(
         return id
     }
 
+    override suspend fun hasForegroundTasks(): Boolean = downloadDao.hasForegroundTasks()
+
     override fun pause(taskId: Long) {
         scope.launch {
             scheduleMutex.withLock {
                 activeJobs.remove(taskId)?.cancel()
+                liveProgress.update { it - taskId }
+                val task = downloadDao.getTask(taskId)
+                if (task != null && task.status in RESUMABLE_STATUSES) {
+                    downloadDao.updateStatus(taskId, DownloadStatus.Paused.name)
+                }
             }
-            liveProgress.update { it - taskId }
-            downloadDao.updateStatus(taskId, DownloadStatus.Paused.name)
             scheduleNext()
         }
     }
 
     override fun resume(taskId: Long) {
         scope.launch {
-            downloadDao.updateStatus(taskId, DownloadStatus.Queued.name, error = null)
+            scheduleMutex.withLock {
+                downloadDao.resumePausedTask(taskId)
+            }
+            scheduleNext()
+        }
+    }
+
+    override fun resumeAllPaused() {
+        scope.launch {
+            scheduleMutex.withLock {
+                downloadDao.resumeAllPaused()
+            }
             scheduleNext()
         }
     }
@@ -158,95 +201,113 @@ class DefaultDownloadManager @Inject constructor(
         scope.launch {
             scheduleMutex.withLock {
                 activeJobs.remove(taskId)?.cancel()
+                liveProgress.update { it - taskId }
+                val entity = downloadDao.getTask(taskId)
+                entity?.destUri?.let { mediaStoreSink.deleteFile(Uri.parse(it)) }
+                File(context.cacheDir, "hls/$taskId").deleteRecursively()
+                downloadDao.deleteChunks(taskId)
+                downloadDao.clearDestUri(taskId)
+                downloadDao.updateDownloadedBytes(taskId, 0L)
+                downloadDao.updateStatus(taskId, DownloadStatus.Cancelled.name)
             }
-            liveProgress.update { it - taskId }
-            val entity = downloadDao.getTask(taskId)
-            entity?.destUri?.let { mediaStoreSink.deleteFile(Uri.parse(it)) }
-            java.io.File(context.cacheDir, "hls/$taskId").deleteRecursively()
-            downloadDao.deleteChunks(taskId)
-            downloadDao.updateStatus(taskId, DownloadStatus.Cancelled.name)
             scheduleNext()
         }
     }
 
     override fun retry(taskId: Long) {
         scope.launch {
-            downloadDao.updateStatus(taskId, DownloadStatus.Queued.name, error = null)
+            scheduleMutex.withLock {
+                downloadDao.retryTask(taskId)
+            }
             scheduleNext()
         }
     }
 
-    override fun delete(taskId: Long, deleteFile: Boolean) {
-        scope.launch {
+    override suspend fun delete(taskId: Long, deleteFile: Boolean) {
+        withContext(ioDispatcher) {
             scheduleMutex.withLock {
                 activeJobs.remove(taskId)?.cancel()
-            }
-            liveProgress.update { it - taskId }
-            val entity = downloadDao.getTask(taskId)
-            if (deleteFile) {
-                entity?.destUri?.let { mediaStoreSink.deleteFile(Uri.parse(it)) }
-            }
-            java.io.File(context.cacheDir, "hls/$taskId").deleteRecursively()
-            downloadDao.deleteChunks(taskId)
-            downloadDao.deleteTask(taskId)
-            scheduleNext()
-        }
-    }
-
-    override fun deleteMany(taskIds: List<Long>, deleteFiles: Boolean) {
-        if (taskIds.isEmpty()) return
-        scope.launch {
-            taskIds.forEach { taskId ->
-                scheduleMutex.withLock {
-                    activeJobs.remove(taskId)?.cancel()
-                }
                 liveProgress.update { it - taskId }
                 val entity = downloadDao.getTask(taskId)
-                if (deleteFiles) {
+                if (deleteFile) {
                     entity?.destUri?.let { mediaStoreSink.deleteFile(Uri.parse(it)) }
                 }
-                java.io.File(context.cacheDir, "hls/$taskId").deleteRecursively()
-                downloadDao.deleteChunks(taskId)
-                downloadDao.deleteTask(taskId)
+                File(context.cacheDir, "hls/$taskId").deleteRecursively()
+                downloadDao.deleteTaskCascade(taskId)
             }
             scheduleNext()
         }
     }
 
-    override fun clearCompleted(sinceTimestamp: Long) {
-        scope.launch {
-            tasks.value
-                .filter { !it.isActive && it.createdAt >= sinceTimestamp }
-                .forEach { task ->
-                    downloadDao.deleteChunks(task.id)
-                    downloadDao.deleteTask(task.id)
+    override suspend fun deleteMany(taskIds: List<Long>, deleteFiles: Boolean) {
+        if (taskIds.isEmpty()) return
+        withContext(ioDispatcher) {
+            scheduleMutex.withLock {
+                taskIds.forEach { taskId ->
+                    activeJobs.remove(taskId)?.cancel()
+                    liveProgress.update { it - taskId }
+                    val entity = downloadDao.getTask(taskId)
+                    if (deleteFiles) {
+                        entity?.destUri?.let { mediaStoreSink.deleteFile(Uri.parse(it)) }
+                    }
+                    File(context.cacheDir, "hls/$taskId").deleteRecursively()
+                    downloadDao.deleteTaskCascade(taskId)
                 }
+            }
+            scheduleNext()
         }
     }
+
+    override suspend fun clearCompleted(sinceTimestamp: Long): Int =
+        withContext(ioDispatcher) {
+            scheduleMutex.withLock {
+                downloadDao.clearCompletedSince(sinceTimestamp)
+            }
+        }
+
+    override suspend fun clearRecords(sinceTimestamp: Long): Int =
+        withContext(ioDispatcher) {
+            scheduleMutex.withLock {
+                downloadDao.clearInactiveSince(sinceTimestamp)
+            }
+        }
 
     override fun pauseAllActive() {
         scope.launch {
-            val runningIds = scheduleMutex.withLock {
-                val ids = activeJobs.keys.toList()
+            scheduleMutex.withLock {
                 activeJobs.values.forEach { it.cancel() }
                 activeJobs.clear()
-                ids
+                liveProgress.value = emptyMap()
+                downloadDao.pauseActiveAndQueued()
             }
-            runningIds.forEach { id ->
-                downloadDao.updateStatus(id, DownloadStatus.Paused.name)
-            }
-            liveProgress.value = emptyMap()
         }
     }
 
-    override fun clearIncognitoRecords() {
-        scope.launch {
-            tasks.value.filter { it.isIncognito && !it.isActive }.forEach { task ->
-                downloadDao.deleteChunks(task.id)
-                downloadDao.deleteTask(task.id)
+    override suspend fun clearIncognitoRecords(): Int =
+        withContext(ioDispatcher) {
+            val (removedActive, count) = scheduleMutex.withLock {
+                val incognitoTasks = downloadDao.getIncognitoTasks()
+                var cancelledAny = false
+                incognitoTasks.forEach { task ->
+                    val activeJob = activeJobs.remove(task.id)
+                    if (activeJob != null) {
+                        activeJob.cancel()
+                        cancelledAny = true
+                    }
+                    liveProgress.update { it - task.id }
+                    if (task.status != DownloadStatus.Completed.name) {
+                        task.destUri?.let { mediaStoreSink.deleteFile(Uri.parse(it)) }
+                        File(context.cacheDir, "hls/${task.id}").deleteRecursively()
+                    }
+                    downloadDao.deleteTaskCascade(task.id)
+                }
+                cancelledAny to incognitoTasks.size
             }
+            if (removedActive) {
+                scheduleNext()
+            }
+            count
         }
-    }
 
     private suspend fun scheduleNext() {
         scheduleMutex.withLock {
@@ -280,7 +341,7 @@ class DefaultDownloadManager @Inject constructor(
                     httpDownloader.download(taskId, onProgress)
                 }
             } catch (_: CancellationException) {
-                // Handled by pause/cancel callers
+                // Handled by pause/cancel callers.
             } catch (e: Exception) {
                 downloadDao.updateStatus(
                     id = taskId,
@@ -289,8 +350,11 @@ class DefaultDownloadManager @Inject constructor(
                 )
             } finally {
                 liveProgress.update { it - taskId }
+                val currentJob = coroutineContext[Job]
                 scheduleMutex.withLock {
-                    activeJobs.remove(taskId)
+                    if (activeJobs[taskId] === currentJob) {
+                        activeJobs.remove(taskId)
+                    }
                 }
                 scheduleNext()
             }
@@ -303,6 +367,14 @@ class DefaultDownloadManager @Inject constructor(
             val intent = Intent(context, DownloadService::class.java)
             ContextCompat.startForegroundService(context, intent)
         }
+    }
+
+    companion object {
+        private val RESUMABLE_STATUSES = setOf(
+            DownloadStatus.Queued.name,
+            DownloadStatus.Running.name,
+            DownloadStatus.Merging.name,
+        )
     }
 }
 

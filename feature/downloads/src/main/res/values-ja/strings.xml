@@ -8,8 +8,11 @@
     <string name="downloads_cancel">キャンセル</string>
     <string name="downloads_tab_active">進行中 %1$d</string>
     <string name="downloads_tab_completed">完了</string>
+    <string name="downloads_tab_cancelled">キャンセル済み</string>
+    <string name="downloads_tab_cancelled_count">キャンセル済み %1$d</string>
     <string name="downloads_empty_active">進行中のダウンロードはありません</string>
     <string name="downloads_empty_completed">完了したダウンロードはありません</string>
+    <string name="downloads_empty_cancelled">キャンセルしたダウンロードはありません</string>
     <string name="downloads_pause">一時停止</string>
     <string name="downloads_resume">再開</string>
     <string name="downloads_retry">再試行</string>
@@ -25,6 +28,7 @@
     <string name="downloads_status_paused">一時停止中</string>
     <string name="downloads_status_merging">結合中…</string>
     <string name="downloads_status_failed">失敗</string>
+    <string name="downloads_status_cancelled">キャンセル済み</string>
     <string name="downloads_non_resumable">レジューム不可</string>
     <string name="downloads_search">ダウンロードを検索</string>
     <string name="downloads_search_hint">ファイル名またはURLを検索</string>

@@ -2,6 +2,7 @@ package com.dumese.qi.feature.settings
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import android.content.Context
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
@@ -42,6 +43,7 @@ import com.dumese.qi.core.adblock.AdBlockEngine
 import com.dumese.qi.core.browser.TabManager
 import com.dumese.qi.core.data.adblock.FilterListFileStore
 import com.dumese.qi.core.data.backup.BookmarkTreeNode
+import com.dumese.qi.core.data.backup.BackupRestoreService
 import com.dumese.qi.core.data.backup.JsonBackupCodec
 import com.dumese.qi.core.data.backup.NetscapeBookmarkCodec
 import com.dumese.qi.core.data.repository.BookmarkRepository
@@ -62,6 +64,12 @@ import com.dumese.qi.core.model.UserSettings
 import com.dumese.qi.core.model.WebDarkMode
 import com.dumese.qi.core.ui.component.ChromeCardPosition
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import com.dumese.qi.core.common.dispatcher.IoDispatcher
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.withContext
+import android.net.Uri
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -118,6 +126,9 @@ class SettingsViewModel @Inject constructor(
     private val tabManager: TabManager,
     private val downloadManager: DownloadManager,
     private val adBlockEngine: AdBlockEngine,
+    private val backupRestoreService: BackupRestoreService,
+    @param:ApplicationContext private val appContext: Context,
+    @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
 
     val settings: StateFlow<UserSettings> = userSettingsRepository.userSettings.stateIn(
@@ -169,16 +180,23 @@ class SettingsViewModel @Inject constructor(
         clearCache: Boolean,
         clearDownloads: Boolean,
         onDone: () -> Unit = {},
+        onError: (Throwable) -> Unit = {},
     ) {
         viewModelScope.launch {
-            if (clearHistory) historyRepository.clear(range)
-            if (clearCookies || clearCache) {
-                tabManager.clearAllWebData(clearCookies = clearCookies, clearCache = clearCache)
+            try {
+                if (clearHistory) historyRepository.clear(range)
+                if (clearCookies || clearCache) {
+                    tabManager.clearAllWebData(clearCookies = clearCookies, clearCache = clearCache)
+                }
+                if (clearDownloads) {
+                    downloadManager.clearRecords(sinceTimestamp = sinceTimestampFor(range))
+                }
+                onDone()
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                onError(error)
             }
-            if (clearDownloads) {
-                downloadManager.clearCompleted(sinceTimestamp = sinceTimestampFor(range))
-            }
-            onDone()
         }
     }
 
@@ -193,12 +211,12 @@ class SettingsViewModel @Inject constructor(
         ClearTimeRange.All -> 0L
     }
 
-    suspend fun exportBookmarksHtml(): String {
+    suspend fun exportBookmarksHtml(): String = withContext(ioDispatcher) {
         val all = bookmarkRepository.observeAll().first()
-        return NetscapeBookmarkCodec.export(all)
+        NetscapeBookmarkCodec.export(all)
     }
 
-    suspend fun importBookmarksHtml(html: String): Int {
+    suspend fun importBookmarksHtml(html: String): Int = withContext(ioDispatcher) {
         val tree = NetscapeBookmarkCodec.importTree(html)
         var importedCount = 0
 
@@ -215,10 +233,10 @@ class SettingsViewModel @Inject constructor(
         }
 
         insertNodes(tree, null)
-        return importedCount
+        importedCount
     }
 
-    suspend fun exportBackupJson(): String {
+    suspend fun exportBackupJson(): String = withContext(ioDispatcher) {
         val customEngines = searchEngineRepository.getAll().filter { !it.builtIn }
         val payload = BackupPayload(
             schemaVersion = 1,
@@ -230,109 +248,41 @@ class SettingsViewModel @Inject constructor(
             proxyNodes = proxyRepository.getNodes(),
             locationProfiles = locationProfileRepository.getAll(),
         )
-        return JsonBackupCodec.encode(payload)
+        JsonBackupCodec.encode(payload)
     }
 
-    suspend fun importBackupJson(raw: String, replaceExisting: Boolean = false) {
+    suspend fun importBackupJson(raw: String, replaceExisting: Boolean = false) = withContext(ioDispatcher) {
         val payload = JsonBackupCodec.decode(raw)
-        if (replaceExisting) {
-            searchEngineRepository.getAll().filter { !it.builtIn }.forEach {
-                searchEngineRepository.deleteCustom(it.id)
-            }
-            siteSettingRepository.getAll().forEach { siteSettingRepository.delete(it.host) }
-            filterListRepository.getAll().forEach {
-                filterListRepository.delete(it.id)
-                filterListFileStore.deleteCache(it.id)
-            }
-            proxyRepository.getSubscriptions().forEach { proxyRepository.deleteSubscription(it.id) }
-            proxyRepository.getNodes().forEach { proxyRepository.deleteNode(it.id) }
-            locationProfileRepository.getAll().forEach { locationProfileRepository.delete(it.id) }
-        }
+        val restored = backupRestoreService.restore(payload, replaceExisting)
+        restored.removedFilterIds.forEach { filterListFileStore.deleteCache(it) }
+        userSettingsRepository.update { restored.settings }
 
-        // 重映射所有自增主键 ID，避免恢复后 UserSettings 与站点规则中的引用悬空
-        val existingEngines = searchEngineRepository.getAll().filter { !it.builtIn }
-        val engineIdMap = mutableMapOf<Long, Long>()
-        payload.customSearchEngines.forEach { eng ->
-            val match = if (replaceExisting) null else {
-                existingEngines.firstOrNull { it.name == eng.name && it.template == eng.template }
-            }
-            val newId = match?.id ?: searchEngineRepository.addCustom(eng.name, eng.template)
-            if (eng.id != 0L) engineIdMap[eng.id] = newId
-        }
-
-        payload.siteSettings.forEach { siteSettingRepository.upsert(it) }
-
-        val existingFilterUrls = if (replaceExisting) emptySet() else {
-            filterListRepository.getAll().map { it.url.lowercase() }.toSet()
-        }
-        val addedFilters = mutableListOf<FilterList>()
-        payload.filterLists.forEach { fl ->
-            if (fl.url.lowercase() !in existingFilterUrls) {
-                val newId = filterListRepository.add(fl.copy(id = 0))
-                if (fl.enabled) addedFilters.add(fl.copy(id = newId))
-            }
-        }
-
-        val existingSubs = if (replaceExisting) emptyList() else proxyRepository.getSubscriptions()
-        val subIdMap = mutableMapOf<Long, Long>()
-        payload.proxySubscriptions.forEach { sub ->
-            val existing = existingSubs.firstOrNull { it.url.equals(sub.url, ignoreCase = true) }
-            val newId = existing?.id ?: proxyRepository.addSubscription(sub.copy(id = 0))
-            if (sub.id != 0L) subIdMap[sub.id] = newId
-        }
-
-        val existingNodeKeys = if (replaceExisting) emptySet() else {
-            proxyRepository.getNodes().map { Triple(it.name, it.protocol, it.outboundJson) }.toSet()
-        }
-        val nodeIdMap = mutableMapOf<Long, Long>()
-        payload.proxyNodes.forEach { node ->
-            val key = Triple(node.name, node.protocol, node.outboundJson)
-            if (key !in existingNodeKeys) {
-                val remapped = node.copy(
-                    id = 0,
-                    subscriptionId = node.subscriptionId?.let { subIdMap[it] },
-                )
-                val newId = proxyRepository.addNode(remapped)
-                if (node.id != 0L) nodeIdMap[node.id] = newId
-            }
-        }
-
-        val existingProfiles = if (replaceExisting) emptyList() else locationProfileRepository.getAll()
-        val profileIdMap = mutableMapOf<Long, Long>()
-        payload.locationProfiles.forEach { prof ->
-            val match = existingProfiles.firstOrNull {
-                it.name == prof.name && it.latitude == prof.latitude && it.longitude == prof.longitude
-            }
-            val newId = match?.id ?: locationProfileRepository.save(prof.copy(id = 0))
-            if (prof.id != 0L) profileIdMap[prof.id] = newId
-        }
-
-        val remappedSettings = payload.settings.copy(
-            searchEngineId = engineIdMap[payload.settings.searchEngineId] ?: payload.settings.searchEngineId,
-            proxy = payload.settings.proxy.copy(
-                selectedNodeId = payload.settings.proxy.selectedNodeId?.let { nodeIdMap[it] },
-            ),
-            location = payload.settings.location.copy(
-                activeProfileId = payload.settings.location.activeProfileId?.let { profileIdMap[it] },
-            ),
-        )
-        userSettingsRepository.update { remappedSettings }
-
-        adBlockEngine.setEnabled(remappedSettings.adBlockEnabled)
-        adBlockEngine.setTrackingProtectionEnabled(remappedSettings.trackingProtection)
-        payload.siteSettings.forEach { site ->
+        adBlockEngine.setEnabled(restored.settings.adBlockEnabled)
+        adBlockEngine.setTrackingProtectionEnabled(restored.settings.trackingProtection)
+        adBlockEngine.clearSiteWhitelist()
+        restored.siteSettings.forEach { site ->
             adBlockEngine.setSiteWhitelisted(site.host, !site.adBlockEnabled)
         }
-        addedFilters.forEach { filterListFileStore.downloadAndSave(it) }
+        restored.addedFilters.forEach { filterListFileStore.downloadAndSave(it) }
         adBlockEngine.reloadRules(filterListFileStore.loadAllEnabledLines())
     }
 
     suspend fun hasProxyCredentials(): Boolean =
         proxyRepository.getNodes().isNotEmpty() || proxyRepository.getSubscriptions().isNotEmpty()
 
-    fun parseBackupSummary(raw: String): BackupPayload? = runCatching {
-        JsonBackupCodec.decode(raw)
-    }.getOrNull()
+    suspend fun parseBackupSummary(raw: String): BackupPayload? = withContext(ioDispatcher) {
+        runCatching { JsonBackupCodec.decode(raw) }.getOrNull()
+    }
+
+    suspend fun readText(uri: Uri): String = withContext(ioDispatcher) {
+        appContext.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() }
+            ?: error("Cannot open input stream")
+    }
+
+    suspend fun writeText(uri: Uri, content: String) = withContext(ioDispatcher) {
+        appContext.contentResolver.openOutputStream(uri)?.use { it.write(content.encodeToByteArray()) }
+            ?: error("Cannot open output stream")
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -369,6 +319,7 @@ internal fun SettingsRoute(
     val backupErrorFmt = stringResource(R.string.settings_backup_error)
     val backupInvalidMsg = stringResource(R.string.settings_backup_invalid)
     val clearedMsg = stringResource(R.string.settings_data_cleared)
+    val clearFailedFmt = stringResource(R.string.settings_clear_failed)
     val appVersion = remember(context) {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
@@ -382,8 +333,7 @@ internal fun SettingsRoute(
             scope.launch {
                 runCatching {
                     val json = viewModel.exportBackupJson()
-                    context.contentResolver.openOutputStream(uri)?.use { it.write(json.encodeToByteArray()) }
-                        ?: error("Cannot open output stream")
+                    viewModel.writeText(uri, json)
                     snackbarHostState.showSnackbar(exportedMsg)
                 }.onFailure { err ->
                     snackbarHostState.showSnackbar(backupErrorFmt.format(err.message ?: "I/O error"))
@@ -398,8 +348,7 @@ internal fun SettingsRoute(
         if (uri != null) {
             scope.launch {
                 runCatching {
-                    val raw = context.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() }
-                        ?: error("Cannot open input stream")
+                    val raw = viewModel.readText(uri)
                     val parsed = viewModel.parseBackupSummary(raw)
                     if (parsed == null) {
                         snackbarHostState.showSnackbar(backupInvalidMsg)
@@ -420,8 +369,7 @@ internal fun SettingsRoute(
             scope.launch {
                 runCatching {
                     val html = viewModel.exportBookmarksHtml()
-                    context.contentResolver.openOutputStream(uri)?.use { it.write(html.encodeToByteArray()) }
-                        ?: error("Cannot open output stream")
+                    viewModel.writeText(uri, html)
                     snackbarHostState.showSnackbar(exportedMsg)
                 }.onFailure { err ->
                     snackbarHostState.showSnackbar(backupErrorFmt.format(err.message ?: "I/O error"))
@@ -436,8 +384,7 @@ internal fun SettingsRoute(
         if (uri != null) {
             scope.launch {
                 runCatching {
-                    val html = context.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() }
-                        ?: error("Cannot open input stream")
+                    val html = viewModel.readText(uri)
                     val count = viewModel.importBookmarksHtml(html)
                     snackbarHostState.showSnackbar(importedBookmarksFmt.format(count))
                 }.onFailure { err ->
@@ -808,9 +755,25 @@ internal fun SettingsRoute(
     if (showClearDialog) {
         ClearBrowsingDataDialog(
             onConfirm = { range, history, cookies, cache, downloads ->
-                viewModel.clearBrowsingData(range, history, cookies, cache, downloads) {
-                    scope.launch { snackbarHostState.showSnackbar(clearedMsg) }
-                }
+                viewModel.clearBrowsingData(
+                    range = range,
+                    clearHistory = history,
+                    clearCookies = cookies,
+                    clearCache = cache,
+                    clearDownloads = downloads,
+                    onDone = {
+                        scope.launch { snackbarHostState.showSnackbar(clearedMsg) }
+                    },
+                    onError = { error ->
+                        scope.launch {
+                            snackbarHostState.showSnackbar(
+                                clearFailedFmt.format(
+                                    error.message ?: error.javaClass.simpleName,
+                                ),
+                            )
+                        }
+                    },
+                )
                 showClearDialog = false
             },
             onDismiss = { showClearDialog = false },

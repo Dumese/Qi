@@ -28,6 +28,21 @@ class UrlResolverTest {
     }
 
     @Test
+    fun `recognizes complete iana tlds and normalizes idn hosts`() {
+        assertEquals(ResolvedInput.Url("https://example.museum"), UrlResolver.resolve("example.museum"))
+        assertEquals(ResolvedInput.Url("https://example.travel/guide"), UrlResolver.resolve("example.travel/guide"))
+        assertEquals(ResolvedInput.Url("https://example.museum:8443/a"), UrlResolver.resolve("example.museum:8443/a"))
+        assertEquals(ResolvedInput.Url("https://example.com."), UrlResolver.resolve("example.com."))
+        assertEquals(ResolvedInput.Url("https://[2001:db8::1]/a"), UrlResolver.resolve("[2001:db8::1]/a"))
+        assertEquals(ResolvedInput.Url("https://xn--fsqu00a.xn--fiqs8s"), UrlResolver.resolve("例子.中国"))
+        assertEquals(ResolvedInput.Url("https://xn--mnich-kva.com/path"), UrlResolver.resolve("münich.com/path"))
+        assertEquals(
+            ResolvedInput.Url("https://xn--fsqu00a.xn--fiqs8s/路径?q=1"),
+            UrlResolver.resolve("https://例子.中国/路径?q=1"),
+        )
+    }
+
+    @Test
     fun `plain text and blocked schemes resolve to search`() {
         assertEquals(
             ResolvedInput.Search("jetpack compose"),
@@ -44,6 +59,14 @@ class UrlResolverTest {
         assertEquals(
             ResolvedInput.Search("hello.notarealtldxyz"),
             UrlResolver.resolve("hello.notarealtldxyz"),
+        )
+        assertEquals(
+            ResolvedInput.Search("bad label.com"),
+            UrlResolver.resolve("bad label.com"),
+        )
+        assertEquals(
+            ResolvedInput.Search("not_a_host.com"),
+            UrlResolver.resolve("not_a_host.com"),
         )
         assertTrue(UrlResolver.isBlockedMainFrameScheme("javascript:void(0)"))
         assertTrue(UrlResolver.isBlockedMainFrameScheme("file:///sdcard/a.html"))
@@ -62,7 +85,17 @@ class UrlResolverTest {
     @Test
     fun `isHttpOrHttpsUrl validates clipboard urls`() {
         assertTrue(UrlResolver.isHttpOrHttpsUrl("https://developer.android.com/compose"))
+        assertTrue(UrlResolver.isHttpOrHttpsUrl("https://例子.中国/路径"))
         assertFalse(UrlResolver.isHttpOrHttpsUrl("not a url"))
         assertFalse(UrlResolver.isHttpOrHttpsUrl("javascript:alert(1)"))
+        assertFalse(UrlResolver.isHttpOrHttpsUrl("https://example.com:99999/"))
+    }
+
+    @Test
+    fun `extractHost handles credentials flags and idn`() {
+        assertEquals("example.com", UrlResolver.extractHost("https://www.example.com/path"))
+        assertEquals("example.com", UrlResolver.extractHost("https://user:pass@www.example.com:8443/path"))
+        assertEquals("例子.中国", UrlResolver.extractHost("https://例子.中国/路径"))
+        assertEquals("example.museum", UrlResolver.extractHost("https://www.example.museum"))
     }
 }
