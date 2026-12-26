@@ -14,19 +14,25 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -36,10 +42,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
@@ -50,10 +61,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.dumese.qi.core.browser.RecentlyClosedTab
 import com.dumese.qi.core.browser.TabState
 import com.dumese.qi.core.common.url.UrlResolver
+import com.dumese.qi.core.designsystem.component.QiLogo
 import com.dumese.qi.core.ui.component.ChromePopupMenu
 import com.dumese.qi.core.ui.component.ChromePopupMenuItem
+import com.dumese.qi.core.ui.component.SiteFavicon
 import kotlin.math.roundToInt
 
 @Composable
@@ -66,6 +80,10 @@ internal fun TabsTopBar(
     onNewTabClick: (isIncognito: Boolean) -> Unit,
     onNewTabFromMenu: (isIncognito: Boolean) -> Unit,
     onSelectPage: (Int) -> Unit,
+    onOpenSearch: () -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onCloseSearch: () -> Unit,
+    onOpenRecentlyClosed: () -> Unit,
     onRequestCloseAll: () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -233,6 +251,30 @@ internal fun TabsTopBar(
                             },
                         )
                         ChromePopupMenuItem(
+                            text = stringResource(R.string.tabs_search),
+                            leadingIcon = Icons.Rounded.Search,
+                            onClick = {
+                                onShowOverflowMenuChange(false)
+                                onOpenSearch()
+                            },
+                        )
+                        ChromePopupMenuItem(
+                            text = if (uiState.recentlyClosedTabs.isNotEmpty()) {
+                                stringResource(
+                                    R.string.tabs_recently_closed_count,
+                                    uiState.recentlyClosedTabs.size,
+                                )
+                            } else {
+                                stringResource(R.string.tabs_recently_closed)
+                            },
+                            leadingIcon = Icons.Rounded.History,
+                            enabled = uiState.recentlyClosedTabs.isNotEmpty(),
+                            onClick = {
+                                onShowOverflowMenuChange(false)
+                                onOpenRecentlyClosed()
+                            },
+                        )
+                        ChromePopupMenuItem(
                             text = stringResource(R.string.tabs_close_all),
                             leadingIcon = Icons.Rounded.DeleteSweep,
                             enabled = uiState.items.isNotEmpty(),
@@ -241,6 +283,71 @@ internal fun TabsTopBar(
                                 onRequestCloseAll()
                             },
                         )
+                    }
+                }
+            }
+            if (uiState.isSearchActive) {
+                val focusRequester = remember { FocusRequester() }
+                LaunchedEffect(Unit) {
+                    runCatching { focusRequester.requestFocus() }
+                }
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .height(44.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(start = 14.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                            if (uiState.searchQuery.isEmpty()) {
+                                Text(
+                                    text = stringResource(R.string.tabs_search_hint),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            BasicTextField(
+                                value = uiState.searchQuery,
+                                onValueChange = onSearchQueryChange,
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                ),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(focusRequester),
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                if (uiState.searchQuery.isNotEmpty()) onSearchQueryChange("")
+                                else onCloseSearch()
+                            },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.tabs_search_close),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -275,7 +382,7 @@ internal fun TabCard(
             .aspectRatio(0.75f)
             .clip(RoundedCornerShape(16.dp))
             .border(
-                width = if (isActive) 2.5.dp else 1.dp,
+                width = if (isActive) 2.dp else 1.dp,
                 color = borderColor,
                 shape = RoundedCornerShape(16.dp),
             )
@@ -284,18 +391,19 @@ internal fun TabCard(
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
+            // 使用 tonal 容器色作为激活卡头，避免鲜艳动态配色下实色过于厚重
             val headerBg = if (isActive) {
-                MaterialTheme.colorScheme.primary
+                MaterialTheme.colorScheme.primaryContainer
             } else {
                 MaterialTheme.colorScheme.surfaceContainerHighest
             }
             val headerContent = if (isActive) {
-                MaterialTheme.colorScheme.onPrimary
+                MaterialTheme.colorScheme.onPrimaryContainer
             } else {
                 MaterialTheme.colorScheme.onSurface
             }
             val headerSubtle = if (isActive) {
-                MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.9f)
+                MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
             } else {
                 MaterialTheme.colorScheme.onSurfaceVariant
             }
@@ -307,16 +415,22 @@ internal fun TabCard(
                     .padding(start = 10.dp, end = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    imageVector = if (tab.isIncognito) {
-                        Icons.Rounded.VisibilityOff
-                    } else {
-                        Icons.Rounded.Public
-                    },
-                    contentDescription = null,
-                    modifier = Modifier.size(15.dp),
-                    tint = headerSubtle,
-                )
+                SiteFavicon(
+                    url = tab.url,
+                    isIncognito = tab.isIncognito,
+                    modifier = Modifier.size(16.dp),
+                ) {
+                    Icon(
+                        imageVector = if (tab.isIncognito) {
+                            Icons.Rounded.VisibilityOff
+                        } else {
+                            Icons.Rounded.Public
+                        },
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp),
+                        tint = headerSubtle,
+                    )
+                }
                 Spacer(modifier = Modifier.width(6.dp))
                 val label = when {
                     tab.title.isNotBlank() -> tab.title
@@ -358,16 +472,92 @@ internal fun TabCard(
                         alignment = Alignment.TopCenter,
                         modifier = Modifier.fillMaxSize(),
                     )
-                } else {
-                    Text(
-                        text = if (tab.isIncognito) "Qi" else "Qi",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                } else if (tab.isIncognito) {
+                    Icon(
+                        imageVector = Icons.Rounded.VisibilityOff,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
+                        modifier = Modifier.size(40.dp),
                     )
+                } else {
+                    QiLogo(size = 40.dp)
                 }
             }
         }
     }
+}
+
+@Composable
+internal fun RecentlyClosedTabsDialog(
+    items: List<RecentlyClosedTab>,
+    onRestore: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.tabs_recently_closed)) },
+        text = {
+            if (items.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.tabs_recently_closed_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp),
+                ) {
+                    items(items, key = { it.id }) { tab ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { onRestore(tab.id) }
+                                .padding(vertical = 10.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            SiteFavicon(
+                                url = tab.url,
+                                isIncognito = false,
+                                modifier = Modifier.size(20.dp),
+                                fallback = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Public,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                },
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = tab.title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = UrlResolver.extractHost(tab.url),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.tabs_done))
+            }
+        },
+    )
 }
 
 @Composable

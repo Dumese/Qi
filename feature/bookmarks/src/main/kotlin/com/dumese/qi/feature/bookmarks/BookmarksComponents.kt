@@ -42,6 +42,7 @@ import com.dumese.qi.core.model.Bookmark
 import com.dumese.qi.core.ui.component.ChromeCardPosition
 import com.dumese.qi.core.ui.component.ChromePopupMenu
 import com.dumese.qi.core.ui.component.ChromePopupMenuItem
+import com.dumese.qi.core.ui.component.SiteFavicon
 import com.dumese.qi.core.ui.component.chromeCardShape
 import kotlin.math.abs
 
@@ -186,13 +187,18 @@ private fun BookmarkLeadingIcon(
                 modifier = Modifier.size(20.dp),
             )
             else -> {
-                val host = UrlResolver.extractHost(item.url)
-                val initial = host.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "Q"
-                Text(
-                    text = initial,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
+                SiteFavicon(
+                    url = item.url,
+                    modifier = Modifier.size(22.dp),
+                ) {
+                    val host = UrlResolver.extractHost(item.url)
+                    val initial = host.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "Q"
+                    Text(
+                        text = initial,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
             }
         }
     }

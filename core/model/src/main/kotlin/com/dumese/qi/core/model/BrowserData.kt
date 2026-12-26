@@ -78,5 +78,6 @@ sealed interface AddressSuggestion {
         override val key: String,
         override val title: String,
         override val url: String,
+        val id: Long = 0L,
     ) : AddressSuggestion
 }

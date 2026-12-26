@@ -37,6 +37,8 @@ data class TabState(
     val isCrashed: Boolean = false,
     val sslErrorUrl: String? = null,
     val sslErrorMessage: String? = null,
+    val loadErrorUrl: String? = null,
+    val loadErrorMessage: String? = null,
     val isIncognito: Boolean = false,
     val isDesktopMode: Boolean = false,
     val isLocationSpoofed: Boolean = false,
@@ -51,6 +53,20 @@ data class BackHistoryItem(
     val indexOffset: Int,
     val title: String,
     val url: String,
+)
+
+data class FindInPageState(
+    val isActive: Boolean = false,
+    val query: String = "",
+    val activeMatchOrdinal: Int = 0,
+    val numberOfMatches: Int = 0,
+)
+
+data class RecentlyClosedTab(
+    val id: String,
+    val url: String,
+    val title: String,
+    val closedAt: Long,
 )
 
 class CustomViewState(

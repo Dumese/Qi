@@ -22,4 +22,9 @@
     <string name="history_open_new_tab">Open in new tab</string>
     <string name="history_open_incognito">Open in incognito tab</string>
     <string name="history_copy_link">Copy link</string>
+    <string name="history_selected_count">%1$d selected</string>
+    <string name="history_select_all">Select all</string>
+    <string name="history_select">Select</string>
+    <string name="history_delete_selected_title">Delete selected history?</string>
+    <string name="history_delete_selected_message">Delete %1$d selected history items?</string>
 </resources>

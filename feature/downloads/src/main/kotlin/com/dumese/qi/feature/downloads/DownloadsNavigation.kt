@@ -16,12 +16,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Search
@@ -476,43 +477,48 @@ internal fun DownloadsRoute(
                 .padding(innerPadding)
                 .imePadding(),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                FilterChip(
-                    selected = uiState.selectedTab == DownloadsTab.Active,
-                    onClick = { viewModel.setTab(DownloadsTab.Active) },
-                    label = { Text(stringResource(R.string.downloads_tab_active, uiState.activeCount)) },
-                )
-                FilterChip(
-                    selected = uiState.selectedTab == DownloadsTab.Completed,
-                    onClick = { viewModel.setTab(DownloadsTab.Completed) },
-                    label = {
-                        Text(
-                            if (uiState.completedCount > 0) {
-                                stringResource(R.string.downloads_tab_completed_count, uiState.completedCount)
-                            } else {
-                                stringResource(R.string.downloads_tab_completed)
-                            },
-                        )
-                    },
-                )
-                FilterChip(
-                    selected = uiState.selectedTab == DownloadsTab.Cancelled,
-                    onClick = { viewModel.setTab(DownloadsTab.Cancelled) },
-                    label = {
-                        Text(
-                            if (uiState.cancelledCount > 0) {
-                                stringResource(R.string.downloads_tab_cancelled_count, uiState.cancelledCount)
-                            } else {
-                                stringResource(R.string.downloads_tab_cancelled)
-                            },
-                        )
-                    },
-                )
+                item {
+                    FilterChip(
+                        selected = uiState.selectedTab == DownloadsTab.Active,
+                        onClick = { viewModel.setTab(DownloadsTab.Active) },
+                        label = { Text(stringResource(R.string.downloads_tab_active, uiState.activeCount)) },
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = uiState.selectedTab == DownloadsTab.Completed,
+                        onClick = { viewModel.setTab(DownloadsTab.Completed) },
+                        label = {
+                            Text(
+                                if (uiState.completedCount > 0) {
+                                    stringResource(R.string.downloads_tab_completed_count, uiState.completedCount)
+                                } else {
+                                    stringResource(R.string.downloads_tab_completed)
+                                },
+                            )
+                        },
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = uiState.selectedTab == DownloadsTab.Cancelled,
+                        onClick = { viewModel.setTab(DownloadsTab.Cancelled) },
+                        label = {
+                            Text(
+                                if (uiState.cancelledCount > 0) {
+                                    stringResource(R.string.downloads_tab_cancelled_count, uiState.cancelledCount)
+                                } else {
+                                    stringResource(R.string.downloads_tab_cancelled)
+                                },
+                            )
+                        },
+                    )
+                }
             }
 
             // 仅绑定 Tab 状态，避免下载进度每秒更新触发 AnimatedContent 过渡状态重建
@@ -534,6 +540,7 @@ internal fun DownloadsRoute(
                                 DownloadsTab.Cancelled -> stringResource(R.string.downloads_empty_cancelled)
                             }
                         },
+                        icon = if (uiState.isSearching) Icons.Rounded.Search else Icons.Rounded.Download,
                     )
                 } else {
                     LazyColumn(

@@ -40,12 +40,19 @@ data class ProxyStatus(
     val selectedNodeName: String? = null,
     val lastError: String? = null,
     val coreAvailable: Boolean = false,
+    val allowPinSha256Insecure: Boolean = false,
 )
 
 interface ProxyController {
     val status: StateFlow<ProxyStatus>
-    fun restoreSelection(mode: ProxyMode, selectedNodeId: Long?, selectedNodeName: String?)
+    fun restoreSelection(
+        mode: ProxyMode,
+        selectedNodeId: Long?,
+        selectedNodeName: String?,
+        allowPinSha256Insecure: Boolean = false,
+    )
     fun setMode(mode: ProxyMode)
+    fun setAllowPinSha256Insecure(enabled: Boolean)
     fun selectNode(node: ProxyNode?)
     fun start(nodes: List<ProxyNode>, mode: ProxyMode)
     fun syncNodes(nodes: List<ProxyNode>)
@@ -149,7 +156,12 @@ class DefaultProxyController @Inject constructor(
         }
     }
 
-    override fun restoreSelection(mode: ProxyMode, selectedNodeId: Long?, selectedNodeName: String?) {
+    override fun restoreSelection(
+        mode: ProxyMode,
+        selectedNodeId: Long?,
+        selectedNodeName: String?,
+        allowPinSha256Insecure: Boolean,
+    ) {
         val current = _status.value
         if (current.runtimeState == ProxyRuntimeState.Running || current.runtimeState == ProxyRuntimeState.Starting) {
             return
@@ -158,7 +170,24 @@ class DefaultProxyController @Inject constructor(
             mode = mode,
             selectedNodeId = selectedNodeId,
             selectedNodeName = selectedNodeName,
+            allowPinSha256Insecure = allowPinSha256Insecure,
         )
+    }
+
+    override fun setAllowPinSha256Insecure(enabled: Boolean) {
+        val current = _status.value
+        if (current.allowPinSha256Insecure == enabled) return
+        _status.value = current.copy(allowPinSha256Insecure = enabled)
+        if (current.runtimeState == ProxyRuntimeState.Running) {
+            val port = current.activePort ?: findFreeLocalPort()
+            val service = proxyService
+            if (service != null) {
+                val generation = operationGeneration.incrementAndGet()
+                invokeStartOnServiceAsync(service, lastNodes, current.mode, port, generation)
+            } else {
+                pendingStart = PendingStart(lastNodes, current.mode, port, operationGeneration.incrementAndGet())
+            }
+        }
     }
 
     override fun setMode(mode: ProxyMode) {
@@ -382,6 +411,7 @@ class DefaultProxyController @Inject constructor(
         mode = mode,
         inboundPort = port,
         preferredNodeTag = preferredNodeTag,
+        allowPinSha256Insecure = _status.value.allowPinSha256Insecure,
     )
 
     override suspend fun measureTcpLatencyMs(node: ProxyNode, timeoutMs: Int): Int? {

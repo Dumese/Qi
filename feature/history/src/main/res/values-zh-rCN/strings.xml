@@ -22,4 +22,9 @@
     <string name="history_open_new_tab">在新标签打开</string>
     <string name="history_open_incognito">在无痕标签打开</string>
     <string name="history_copy_link">复制链接</string>
+    <string name="history_selected_count">已选 %1$d 项</string>
+    <string name="history_select_all">全选</string>
+    <string name="history_select">选择</string>
+    <string name="history_delete_selected_title">删除所选历史记录？</string>
+    <string name="history_delete_selected_message">确定删除选中的 %1$d 条历史记录吗？</string>
 </resources>

@@ -132,6 +132,7 @@ object ProxyShareLinkParser {
         val params = parseQueryParams(uri.rawQuery)
         val name = uri.fragment?.let(::urlDecode)?.ifBlank { "$server:$port" } ?: "$server:$port"
         val security = params["security"].orEmpty().lowercase()
+        val fp = params["fp"].orEmpty().trim()
         val outbound = buildJsonObject {
             put("type", "vless")
             put("tag", name)
@@ -143,6 +144,14 @@ object ProxyShareLinkParser {
                 put("tls", buildJsonObject {
                     put("enabled", true)
                     params["sni"]?.takeIf { it.isNotBlank() }?.let { put("server_name", it) }
+                    if (isTruthyParam(params["insecure"])) put("insecure", true)
+                    // sing-box 要求 reality 客户端必须启用 uTLS，缺少 fp 时默认使用 chrome
+                    if (security == "reality" || fp.isNotEmpty()) {
+                        put("utls", buildJsonObject {
+                            put("enabled", true)
+                            put("fingerprint", fp.ifEmpty { "chrome" })
+                        })
+                    }
                     if (security == "reality") {
                         put("reality", buildJsonObject {
                             put("enabled", true)
@@ -152,6 +161,7 @@ object ProxyShareLinkParser {
                     }
                 })
             }
+            buildTransportJson(params)?.let { put("transport", it) }
         }
         return ProxyNode(name = name, protocol = "VLESS", outboundJson = outbound.toString())
     }
@@ -185,6 +195,7 @@ object ProxyShareLinkParser {
         val password = uri.userInfo ?: return null
         val params = parseQueryParams(uri.rawQuery)
         val name = uri.fragment?.let(::urlDecode)?.ifBlank { "$server:$port" } ?: "$server:$port"
+        val pinSha256 = normalizePinSha256(params["pinsha256"])
         val outbound = buildJsonObject {
             put("type", "hysteria2")
             put("tag", name)
@@ -194,7 +205,9 @@ object ProxyShareLinkParser {
             put("tls", buildJsonObject {
                 put("enabled", true)
                 params["sni"]?.takeIf { it.isNotBlank() }?.let { put("server_name", it) }
-                if (params["insecure"] == "1") put("insecure", true)
+                if (isTruthyParam(params["insecure"])) put("insecure", true)
+                // 记录 pinSHA256 供配置生成阶段按用户显式开关决定是否放行自签证书，传给 sing-box 前会被剥离
+                if (pinSha256 != null) put(PIN_SHA256_META_KEY, pinSha256)
             })
         }
         return ProxyNode(name = name, protocol = "Hysteria2", outboundJson = outbound.toString())
@@ -296,6 +309,54 @@ object ProxyShareLinkParser {
         }
     }
 
+    private fun buildTransportJson(params: Map<String, String>): JsonObject? {
+        return when (params["type"]?.lowercase()) {
+            "ws" -> buildJsonObject {
+                put("type", "ws")
+                params["path"]?.takeIf { it.isNotBlank() }?.let { put("path", it) }
+                params["host"]?.takeIf { it.isNotBlank() }?.let { host ->
+                    put("headers", buildJsonObject { put("Host", host) })
+                }
+            }
+            "grpc" -> buildJsonObject {
+                put("type", "grpc")
+                params["servicename"]?.takeIf { it.isNotBlank() }?.let { put("service_name", it) }
+            }
+            else -> null
+        }
+    }
+
+    private fun isTruthyParam(value: String?): Boolean {
+        val v = value?.trim()?.lowercase() ?: return false
+        return v == "1" || v == "true"
+    }
+
+    /** 检查节点配置中是否携带 Hysteria2 pinSHA256 证书指纹元数据。 */
+    fun hasPinSha256(outboundJson: String): Boolean {
+        val obj = runCatching { json.parseToJsonElement(outboundJson).jsonObject }.getOrNull() ?: return false
+        val tls = obj["tls"] as? JsonObject ?: return false
+        return !tls[PIN_SHA256_META_KEY]?.jsonPrimitive?.contentOrNull.isNullOrBlank()
+    }
+
+    internal const val PIN_SHA256_META_KEY = "qi_pin_sha256"
+
+    private fun normalizePinSha256(raw: String?): String? {
+        val cleaned = raw?.replace(":", "")?.replace(" ", "")?.trim()?.lowercase() ?: return null
+        return cleaned.takeIf { it.length == 64 && it.all { ch -> ch in '0'..'9' || ch in 'a'..'f' } }
+    }
+
+    /** 判断节点名称是否为机场订阅附带的流量/到期提示占位节点。 */
+    fun isInfoPlaceholderNode(name: String): Boolean {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return false
+        return INFO_NODE_REGEX.containsMatchIn(trimmed)
+    }
+
+    private val INFO_NODE_REGEX = Regex(
+        "(剩余流量|套餐到期|到期时间|过期时间|距离下次重置|下次重置|官网|最新网址|备用网址|\\b(traffic|expire|reset|website)\\b)",
+        RegexOption.IGNORE_CASE,
+    )
+
     private fun parseQueryParams(rawQuery: String?): Map<String, String> {
         if (rawQuery.isNullOrBlank()) return emptyMap()
         return rawQuery.split('&').mapNotNull { pair ->
@@ -354,6 +415,7 @@ object SingBoxConfigGenerator {
         username: String = "",
         password: String = "",
         preferredNodeTag: String? = null,
+        allowPinSha256Insecure: Boolean = false,
     ): String {
         val usedTags = reservedTags.toMutableSet()
         val validNodes = nodes.mapNotNull { node ->
@@ -375,7 +437,7 @@ object SingBoxConfigGenerator {
                 ?: validNodes.firstOrNull { it.third == wanted }?.third
         }?.takeIf { it in nodeTags }
         val nodeOutbounds = validNodes.map { (_, outbound, tag) ->
-            JsonObject(outbound + ("tag" to JsonPrimitive(tag)))
+            sanitizeOutboundForSingBox(outbound, tag, allowPinSha256Insecure)
         }
 
         val outbounds = buildJsonArray {
@@ -397,11 +459,15 @@ object SingBoxConfigGenerator {
                 },
             )
             if (nodeTags.isNotEmpty()) {
+                val realNodeTags = validNodes
+                    .filterNot { ProxyShareLinkParser.isInfoPlaceholderNode(it.first.name) }
+                    .map { it.third }
+                    .ifEmpty { nodeTags }
                 add(
                     buildJsonObject {
                         put("type", "urltest")
                         put("tag", "auto")
-                        put("outbounds", buildJsonArray { nodeTags.forEach { add(JsonPrimitive(it)) } })
+                        put("outbounds", buildJsonArray { realNodeTags.forEach { add(JsonPrimitive(it)) } })
                         put("url", "https://www.gstatic.com/generate_204")
                         put("interval", "5m")
                     },
@@ -517,6 +583,8 @@ object SingBoxConfigGenerator {
             put("outbounds", outbounds)
             put("route", buildJsonObject {
                 put("final", if (mode == ProxyMode.Direct) "direct" else "proxy")
+                // 节点服务器域名必须通过直连 DNS 解析，避免走 detour="proxy" 造成循环依赖
+                put("default_domain_resolver", "local")
                 put("rules", routeRules)
                 if (ruleSets != null) {
                     put("rule_set", ruleSets)
@@ -524,6 +592,27 @@ object SingBoxConfigGenerator {
             })
         }
         return json.encodeToString(JsonObject.serializer(), config)
+    }
+
+    private fun sanitizeOutboundForSingBox(
+        outbound: JsonObject,
+        tag: String,
+        allowPinSha256Insecure: Boolean,
+    ): JsonObject {
+        val tls = outbound["tls"] as? JsonObject ?: return JsonObject(outbound + ("tag" to JsonPrimitive(tag)))
+        val hasPin = !tls[ProxyShareLinkParser.PIN_SHA256_META_KEY]?.jsonPrimitive?.contentOrNull.isNullOrBlank()
+        if (!hasPin) {
+            return JsonObject(outbound + ("tag" to JsonPrimitive(tag)))
+        }
+        val cleanedTls = buildMap {
+            tls.forEach { (k, v) ->
+                if (k != ProxyShareLinkParser.PIN_SHA256_META_KEY) put(k, v)
+            }
+            if (allowPinSha256Insecure) {
+                put("insecure", JsonPrimitive(true))
+            }
+        }
+        return JsonObject(outbound + ("tag" to JsonPrimitive(tag)) + ("tls" to JsonObject(cleanedTls)))
     }
 
     private fun allocateTag(base: String, used: MutableSet<String>): String {

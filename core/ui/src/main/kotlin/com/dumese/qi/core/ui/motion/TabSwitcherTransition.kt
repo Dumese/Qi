@@ -97,6 +97,7 @@ data class TabTransitionSpec(
     val isIncognito: Boolean,
     val isNewTab: Boolean,
     val title: String,
+    val url: String = "",
     val bitmap: Bitmap?,
     val fullRect: Rect,
     val cardRect: Rect,

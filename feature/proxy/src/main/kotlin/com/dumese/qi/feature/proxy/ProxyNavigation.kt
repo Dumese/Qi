@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -125,6 +126,7 @@ data class ProxyUiState(
 data class SubscriptionRefreshResult(
     val importedCount: Int = 0,
     val success: Boolean = false,
+    val errorReason: String? = null,
 )
 
 @HiltViewModel
@@ -148,7 +150,12 @@ class ProxyViewModel @Inject constructor(
             autoSelect.value = saved.autoSelect
             val nodes = proxyRepository.getNodes()
             val savedNode = saved.selectedNodeId?.let { id -> nodes.firstOrNull { it.id == id } }
-            proxyController.restoreSelection(saved.mode, savedNode?.id, savedNode?.name)
+            proxyController.restoreSelection(
+                mode = saved.mode,
+                selectedNodeId = savedNode?.id,
+                selectedNodeName = savedNode?.name,
+                allowPinSha256Insecure = saved.allowPinSha256Insecure,
+            )
             if (saved.autoSelect) startAutoSelectLoop()
         }
     }
@@ -185,6 +192,15 @@ class ProxyViewModel @Inject constructor(
         proxyController.setMode(mode)
         viewModelScope.launch {
             userSettingsRepository.update { it.copy(proxy = it.proxy.copy(mode = mode)) }
+        }
+    }
+
+    fun setAllowPinSha256Insecure(enabled: Boolean) {
+        proxyController.setAllowPinSha256Insecure(enabled)
+        viewModelScope.launch {
+            userSettingsRepository.update {
+                it.copy(proxy = it.proxy.copy(allowPinSha256Insecure = enabled))
+            }
         }
     }
 
@@ -283,7 +299,7 @@ class ProxyViewModel @Inject constructor(
                 }
                 val parsed = ProxyShareLinkParser.parseSubscription(body)
                 if (parsed.isEmpty()) {
-                    SubscriptionRefreshResult(success = false)
+                    SubscriptionRefreshResult(success = false, errorReason = "No valid nodes found")
                 } else {
                     proxyRepository.replaceSubscriptionNodes(sub.id, parsed)
                     updatedAt = System.currentTimeMillis()
@@ -291,8 +307,11 @@ class ProxyViewModel @Inject constructor(
                 }
             } catch (ce: CancellationException) {
                 throw ce
-            } catch (_: Exception) {
-                SubscriptionRefreshResult(success = false)
+            } catch (e: Exception) {
+                SubscriptionRefreshResult(
+                    success = false,
+                    errorReason = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName,
+                )
             }
             proxyRepository.recordSubscriptionRefresh(sub.id, attemptAt, updatedAt)
             result
@@ -367,8 +386,11 @@ class ProxyViewModel @Inject constructor(
             if (nodes.isEmpty()) return
             val measured = measureNodes(nodes)
             if (!autoSelect.value) return
-            val fastest = measured
-                .filter { (it.second ?: -1) > 0 }
+            val reachable = measured.filter { (it.second ?: -1) > 0 }
+            val candidates = reachable
+                .filterNot { ProxyShareLinkParser.isInfoPlaceholderNode(it.first.name) }
+                .ifEmpty { reachable }
+            val fastest = candidates
                 .minByOrNull { it.second ?: Int.MAX_VALUE }
                 ?.first ?: return
             proxyController.selectNode(fastest)
@@ -447,6 +469,7 @@ internal fun ProxyRoute(
 
     val importedFormat = stringResource(R.string.proxy_imported_count)
     val refreshFailedText = stringResource(R.string.proxy_subscription_refresh_failed)
+    val refreshFailedReasonFormat = stringResource(R.string.proxy_subscription_refresh_failed_reason)
     val updateViaProxyLabel = stringResource(R.string.proxy_via_proxy_short)
     val updateDirectLabel = stringResource(R.string.proxy_via_direct_short)
 
@@ -557,6 +580,9 @@ internal fun ProxyRoute(
     ) { innerPadding ->
         val isStarting = uiState.status.runtimeState == ProxyRuntimeState.Starting
         val isRunning = uiState.status.runtimeState == ProxyRuntimeState.Running
+        val hasPinSha256Nodes = remember(uiState.nodes) {
+            uiState.nodes.any { ProxyShareLinkParser.hasPinSha256(it.outboundJson) }
+        }
         val nodesBySub = remember(uiState.nodes) { uiState.nodes.groupBy { it.subscriptionId } }
         val manualNodes = nodesBySub[null].orEmpty()
 
@@ -638,6 +664,41 @@ internal fun ProxyRoute(
                                 modifier = Modifier.padding(top = 8.dp),
                             )
                         }
+                        if (hasPinSha256Nodes) {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(vertical = 10.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(enabled = !isStarting) {
+                                        viewModel.setAllowPinSha256Insecure(!uiState.status.allowPinSha256Insecure)
+                                    },
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 12.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.proxy_allow_pin_sha256_title),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.proxy_allow_pin_sha256_desc),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Switch(
+                                    checked = uiState.status.allowPinSha256Insecure,
+                                    enabled = !isStarting,
+                                    onCheckedChange = viewModel::setAllowPinSha256Insecure,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -672,10 +733,11 @@ internal fun ProxyRoute(
                                 viewModel.refreshSubscription(sub) { result ->
                                     scope.launch {
                                         snackbarHostState.showSnackbar(
-                                            if (result.success) {
-                                                importedFormat.format(result.importedCount)
-                                            } else {
-                                                refreshFailedText
+                                            when {
+                                                result.success -> importedFormat.format(result.importedCount)
+                                                !result.errorReason.isNullOrBlank() ->
+                                                    refreshFailedReasonFormat.format(result.errorReason)
+                                                else -> refreshFailedText
                                             },
                                         )
                                     }
@@ -753,10 +815,11 @@ internal fun ProxyRoute(
                 viewModel.addSubscription(name, url) { result ->
                     scope.launch {
                         snackbarHostState.showSnackbar(
-                            if (result.success) {
-                                importedFormat.format(result.importedCount)
-                            } else {
-                                refreshFailedText
+                            when {
+                                result.success -> importedFormat.format(result.importedCount)
+                                !result.errorReason.isNullOrBlank() ->
+                                    refreshFailedReasonFormat.format(result.errorReason)
+                                else -> refreshFailedText
                             },
                         )
                     }

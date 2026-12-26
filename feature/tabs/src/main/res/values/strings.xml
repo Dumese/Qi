@@ -17,4 +17,11 @@
     <string name="tabs_close_all_normal_message">Close all %1$d open tabs?</string>
     <string name="tabs_close_all_incognito_message">Close all %1$d incognito tabs and clear incognito data?</string>
     <string name="tabs_cancel">Cancel</string>
+    <string name="tabs_search">Search tabs</string>
+    <string name="tabs_search_hint">Search open tabs</string>
+    <string name="tabs_search_close">Close search</string>
+    <string name="tabs_search_no_results">No matching tabs</string>
+    <string name="tabs_recently_closed">Recently closed</string>
+    <string name="tabs_recently_closed_count">Recently closed (%1$d)</string>
+    <string name="tabs_recently_closed_empty">No recently closed tabs</string>
 </resources>

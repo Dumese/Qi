@@ -106,4 +106,14 @@
     <string name="settings_filter_update_failed">更新失敗：%1$s</string>
     <string name="settings_filter_delete_title">刪除訂閱？</string>
     <string name="settings_filter_delete_message">確定刪除過濾規則訂閱「%1$s」嗎？</string>
+    <string name="settings_bottom_toolbar">網址列置於底部</string>
+    <string name="settings_bottom_toolbar_desc">大螢幕單手操作更順手</string>
+    <string name="settings_site_add">新增網站</string>
+    <string name="settings_site_host_hint">網域（如 example.com）</string>
+    <string name="settings_site_search_hint">搜尋網站</string>
+    <string name="settings_site_no_results">無符合網站</string>
+    <string name="settings_text_zoom">網頁文字縮放</string>
+    <string name="settings_text_zoom_value">%1$d%%</string>
+    <string name="settings_text_zoom_preview">網頁文字大小預覽範例</string>
+    <string name="settings_text_zoom_reset">重設為 100%</string>
 </resources>

@@ -26,6 +26,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Delete
@@ -591,6 +592,7 @@ internal fun BookmarksRoute(
                     } else {
                         stringResource(R.string.bookmarks_empty)
                     },
+                    icon = if (uiState.isSearching) Icons.Rounded.Search else Icons.Rounded.BookmarkBorder,
                 )
             } else {
                 LazyColumn(

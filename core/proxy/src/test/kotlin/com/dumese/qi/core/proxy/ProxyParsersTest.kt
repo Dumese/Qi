@@ -7,6 +7,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -62,6 +63,7 @@ class ProxyParsersTest {
 
         val globalConfig = SingBoxConfigGenerator.generate(nodes, ProxyMode.Global, inboundPort = 10808)
         assertTrue(globalConfig.contains("\"final\": \"proxy\""))
+        assertTrue(globalConfig.contains("\"default_domain_resolver\": \"local\""))
         assertTrue(!globalConfig.contains("\"rule_set\""))
 
         val preferredConfig = SingBoxConfigGenerator.generate(
@@ -155,5 +157,125 @@ class ProxyParsersTest {
             "ReviewSocks",
         )
         assertEquals("ReviewSocks", Json.parseToJsonElement(renamed).jsonObject["tag"]?.jsonPrimitive?.content)
+    }
+
+    @Test
+    fun `vless reality emits utls and ws grpc emit transport`() {
+        val realityDefaultFp = ProxyShareLinkParser.parseSingleLink(
+            "vless://uuid@example.com:443?security=reality&sni=apple.com&pbk=pub&sid=01#R1",
+        )!!
+        val r1Tls = Json.parseToJsonElement(realityDefaultFp.outboundJson).jsonObject["tls"]!!.jsonObject
+        val r1Utls = r1Tls["utls"]!!.jsonObject
+        assertEquals("true", r1Utls["enabled"]!!.jsonPrimitive.content)
+        assertEquals("chrome", r1Utls["fingerprint"]!!.jsonPrimitive.content)
+
+        val realityIosFp = ProxyShareLinkParser.parseSingleLink(
+            "vless://uuid@example.com:443?security=reality&fp=ios&sni=apple.com&pbk=pub#R2",
+        )!!
+        val r2Utls = Json.parseToJsonElement(realityIosFp.outboundJson).jsonObject["tls"]!!.jsonObject["utls"]!!.jsonObject
+        assertEquals("ios", r2Utls["fingerprint"]!!.jsonPrimitive.content)
+
+        val wsNode = ProxyShareLinkParser.parseSingleLink(
+            "vless://uuid@example.com:443?security=tls&type=ws&host=cdn.test&path=%2Fws#W1",
+        )!!
+        val wsTransport = Json.parseToJsonElement(wsNode.outboundJson).jsonObject["transport"]!!.jsonObject
+        assertEquals("ws", wsTransport["type"]!!.jsonPrimitive.content)
+        assertEquals("/ws", wsTransport["path"]!!.jsonPrimitive.content)
+        assertEquals("cdn.test", wsTransport["headers"]!!.jsonObject["Host"]!!.jsonPrimitive.content)
+
+        val grpcNode = ProxyShareLinkParser.parseSingleLink(
+            "vless://uuid@example.com:443?security=tls&type=grpc&serviceName=svc#G1",
+        )!!
+        val grpcTransport = Json.parseToJsonElement(grpcNode.outboundJson).jsonObject["transport"]!!.jsonObject
+        assertEquals("grpc", grpcTransport["type"]!!.jsonPrimitive.content)
+        assertEquals("svc", grpcTransport["service_name"]!!.jsonPrimitive.content)
+
+        val hy2InsecureTrue = ProxyShareLinkParser.parseSingleLink("hy2://pass@hy.test:443?insecure=true#H1")!!
+        val h1Tls = Json.parseToJsonElement(hy2InsecureTrue.outboundJson).jsonObject["tls"]!!.jsonObject
+        assertEquals("true", h1Tls["insecure"]!!.jsonPrimitive.content)
+
+        val hy2InsecureFalse = ProxyShareLinkParser.parseSingleLink("hy2://pass@hy.test:443?insecure=0#H2")!!
+        val h2Tls = Json.parseToJsonElement(hy2InsecureFalse.outboundJson).jsonObject["tls"]!!.jsonObject
+        assertTrue("insecure" !in h2Tls)
+    }
+
+    @Test
+    fun `filters info placeholder nodes from urltest group`() {
+        assertTrue(ProxyShareLinkParser.isInfoPlaceholderNode("剩余流量：827.15 GB"))
+        assertTrue(ProxyShareLinkParser.isInfoPlaceholderNode("套餐到期：长期有效"))
+        assertTrue(!ProxyShareLinkParser.isInfoPlaceholderNode("AWS新加坡01 | 电信移动联通推荐"))
+        assertTrue(!ProxyShareLinkParser.isInfoPlaceholderNode("香港HKT | 高速专线-hy2"))
+
+        val nodes = listOf(
+            ProxyNode(
+                id = 1,
+                name = "剩余流量：827.15 GB",
+                protocol = "VLESS",
+                outboundJson = """{"type":"socks","tag":"info","server":"a.test","server_port":1080}""",
+            ),
+            ProxyNode(
+                id = 2,
+                name = "AWS新加坡01",
+                protocol = "VLESS",
+                outboundJson = """{"type":"socks","tag":"sg","server":"b.test","server_port":1080}""",
+            ),
+        )
+        val config = Json.parseToJsonElement(
+            SingBoxConfigGenerator.generate(nodes, ProxyMode.Rule, inboundPort = 10808),
+        ).jsonObject
+        val urltest = config["outbounds"]!!.jsonArray.first {
+            it.jsonObject["type"]?.jsonPrimitive?.content == "urltest"
+        }.jsonObject
+        val refs = urltest["outbounds"]!!.jsonArray.map { it.jsonPrimitive.content }
+        assertEquals(listOf("AWS新加坡01"), refs)
+    }
+
+    @Test
+    fun `hysteria2 pinSHA256 requires explicit opt-in and strips internal metadata`() {
+        val rawFingerprint = "AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89"
+        val expectedHex = rawFingerprint.replace(":", "").lowercase()
+        val node = ProxyShareLinkParser.parseSingleLink(
+            "hy2://pass@hy.test:443?sni=www.apple.com&insecure=0&pinSHA256=$rawFingerprint#HY-Pin",
+        )!!
+        val parsedTls = Json.parseToJsonElement(node.outboundJson).jsonObject["tls"]!!.jsonObject
+        assertEquals(expectedHex, parsedTls[ProxyShareLinkParser.PIN_SHA256_META_KEY]!!.jsonPrimitive.content)
+        assertTrue("insecure" !in parsedTls)
+        assertTrue(ProxyShareLinkParser.hasPinSha256(node.outboundJson))
+
+        val plainNode = ProxyShareLinkParser.parseSingleLink("hy2://pass@hy.test:443?sni=hy.test#HY-Plain")!!
+        assertFalse(ProxyShareLinkParser.hasPinSha256(plainNode.outboundJson))
+
+        val strictConfig = Json.parseToJsonElement(
+            SingBoxConfigGenerator.generate(
+                nodes = listOf(node),
+                mode = ProxyMode.Rule,
+                inboundPort = 10808,
+                allowPinSha256Insecure = false,
+            ),
+        ).jsonObject
+        val strictTls = strictConfig["outbounds"]!!.jsonArray.first {
+            it.jsonObject["tag"]?.jsonPrimitive?.content == "HY-Pin"
+        }.jsonObject["tls"]!!.jsonObject
+        assertTrue(ProxyShareLinkParser.PIN_SHA256_META_KEY !in strictTls)
+        assertTrue("insecure" !in strictTls)
+
+        val optInConfig = Json.parseToJsonElement(
+            SingBoxConfigGenerator.generate(
+                nodes = listOf(node, plainNode),
+                mode = ProxyMode.Rule,
+                inboundPort = 10808,
+                allowPinSha256Insecure = true,
+            ),
+        ).jsonObject
+        val optInPinTls = optInConfig["outbounds"]!!.jsonArray.first {
+            it.jsonObject["tag"]?.jsonPrimitive?.content == "HY-Pin"
+        }.jsonObject["tls"]!!.jsonObject
+        assertTrue(ProxyShareLinkParser.PIN_SHA256_META_KEY !in optInPinTls)
+        assertEquals("true", optInPinTls["insecure"]!!.jsonPrimitive.content)
+
+        val optInPlainTls = optInConfig["outbounds"]!!.jsonArray.first {
+            it.jsonObject["tag"]?.jsonPrimitive?.content == "HY-Plain"
+        }.jsonObject["tls"]!!.jsonObject
+        assertTrue("insecure" !in optInPlainTls)
     }
 }

@@ -64,6 +64,9 @@ interface TabManager {
     val incognitoTabCount: StateFlow<Int>
     val incognitoIsolationLimited: StateFlow<Boolean>
     val incognitoSessionEnded: SharedFlow<Unit>
+    val faviconVersion: StateFlow<Int>
+    val findState: StateFlow<FindInPageState>
+    val recentlyClosedTabs: StateFlow<List<RecentlyClosedTab>>
 
     fun getOrCreateActiveWebView(): WebView
     fun attachToActivity(activity: Activity)
@@ -84,10 +87,17 @@ interface TabManager {
     fun selectTab(tabId: String)
     fun closeTab(tabId: String): Boolean
     fun undoCloseTab(): Boolean
+    fun restoreRecentlyClosedTab(id: String): Boolean
     fun closeAllTabs(isIncognito: Boolean)
 
     fun captureActiveThumbnail()
     fun loadThumbnail(tabId: String, isIncognito: Boolean): Bitmap?
+    fun loadFavicon(url: String, isIncognito: Boolean): Bitmap?
+    fun switchTabByOffset(offset: Int): Boolean
+    fun openFindInPage()
+    fun closeFindInPage()
+    fun findInPage(query: String)
+    fun findNext(forward: Boolean)
 
     fun loadInput(input: String, searchEngine: SearchEngine)
     fun loadUrl(url: String)
@@ -111,6 +121,7 @@ private data class ClosedTabSnapshot(
     val state: TabState,
     val stateBlob: ByteArray?,
     val index: Int,
+    val closedAt: Long = System.currentTimeMillis(),
 )
 
 @Singleton
@@ -118,6 +129,7 @@ class MultiTabManager @Inject constructor(
     @param:ApplicationContext private val appContext: Context,
     private val webViewFactory: WebViewFactory,
     private val thumbnailStore: ThumbnailStore,
+    private val faviconStore: FaviconStore,
     private val sessionPersistence: TabSessionPersistence,
     private val historyRecorder: HistoryRecorder,
     private val runtimeConfig: BrowserRuntimeConfigProvider,
@@ -155,6 +167,7 @@ class MultiTabManager @Inject constructor(
     private val webViews = LinkedHashMap<String, WebView>(4, 0.75f, true)
     private val savedStateBlobs = mutableMapOf<String, ByteArray>()
     private var lastClosedTab: ClosedTabSnapshot? = null
+    private val recentlyClosedSnapshots = ArrayDeque<ClosedTabSnapshot>()
     private var lastHomeSnapshot: ClosedTabSnapshot? = null
     private var persistJob: Job? = null
     private var incognitoCleanupJob: Job? = null
@@ -187,6 +200,15 @@ class MultiTabManager @Inject constructor(
     private val _incognitoSessionEnded = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
     override val incognitoSessionEnded: SharedFlow<Unit> = _incognitoSessionEnded.asSharedFlow()
 
+    private val _faviconVersion = MutableStateFlow(0)
+    override val faviconVersion: StateFlow<Int> = _faviconVersion.asStateFlow()
+
+    private val _findState = MutableStateFlow(FindInPageState())
+    override val findState: StateFlow<FindInPageState> = _findState.asStateFlow()
+
+    private val _recentlyClosedTabs = MutableStateFlow<List<RecentlyClosedTab>>(emptyList())
+    override val recentlyClosedTabs: StateFlow<List<RecentlyClosedTab>> = _recentlyClosedTabs.asStateFlow()
+
     init {
         installServiceWorkerInterceptor(adBlockEngine = adBlockEngine)
         observeRuntimeConfigs()
@@ -204,7 +226,8 @@ class MultiTabManager @Inject constructor(
                     prev.blockThirdPartyCookies != settings.blockThirdPartyCookies ||
                     prev.webDarkMode != settings.webDarkMode ||
                     prev.themeMode != settings.themeMode ||
-                    prev.webRtcLeakProtection != settings.webRtcLeakProtection
+                    prev.webRtcLeakProtection != settings.webRtcLeakProtection ||
+                    prev.textZoom != settings.textZoom
                 if (settingsChanged) {
                     withContext(mainDispatcher) {
                         applyPoliciesToAllWebViews()
@@ -262,6 +285,7 @@ class MultiTabManager @Inject constructor(
             webViewFactory.applySafeBrowsing(wv, settings.safeBrowsing)
             webViewFactory.applyThirdPartyCookies(wv, tab.isIncognito, settings.blockThirdPartyCookies)
             webViewFactory.applyWebDarkMode(wv, settings.webDarkMode, siteSetting?.forceDark, appIsDark)
+            webViewFactory.applyTextZoom(wv, settings.textZoom)
             val effectiveDesktop = siteSetting?.desktopMode ?: tab.isDesktopMode
             webViewFactory.applyDesktopMode(wv, effectiveDesktop, appContext)
             scriptCoordinator.applyWebRtcScript(tabId, wv, settings, currentProxyState)
@@ -372,6 +396,9 @@ class MultiTabManager @Inject constructor(
             },
             onPageStartedCallback = { url ->
                 resourceSniffer.clearTab(tab.id)
+                if (tab.id == _activeTabId.value && _findState.value.isActive) {
+                    _findState.value = FindInPageState()
+                }
                 val host = UrlResolver.extractHost(url)
                 updateTab(tab.id) {
                     it.copy(
@@ -468,6 +495,12 @@ class MultiTabManager @Inject constructor(
             onTitleUpdate = { _, title ->
                 updateTab(tab.id) { state -> state.copy(title = title) }
             },
+            onIconReceived = { wv, icon ->
+                val pageUrl = wv.url.orEmpty().ifBlank { _tabs.value.firstOrNull { it.id == tab.id }?.url.orEmpty() }
+                if (pageUrl.isNotBlank() && faviconStore.save(pageUrl, tab.isIncognito, icon)) {
+                    _faviconVersion.update { it + 1 }
+                }
+            },
             onNewWindowUrl = { url ->
                 createTab(url = url, isIncognito = tab.isIncognito, parentId = tab.id, select = true)
             },
@@ -518,6 +551,16 @@ class MultiTabManager @Inject constructor(
             },
         )
         webViews[tab.id] = created
+        created.setFindListener { activeMatchOrdinal, numberOfMatches, _ ->
+            if (tab.id == _activeTabId.value && _findState.value.isActive) {
+                _findState.update { state ->
+                    state.copy(
+                        activeMatchOrdinal = activeMatchOrdinal,
+                        numberOfMatches = numberOfMatches,
+                    )
+                }
+            }
+        }
         webViewFactory.applyWebDarkMode(
             created,
             currentSettings.webDarkMode,
@@ -653,7 +696,10 @@ class MultiTabManager @Inject constructor(
         parentId: String?,
         select: Boolean,
     ): String {
-        if (select) captureActiveThumbnail()
+        if (select) {
+            closeFindInPage()
+            captureActiveThumbnail()
+        }
         if (isIncognito) incognitoCleanupJob?.cancel()
         val safeUrl = if (url.isNotBlank() && UrlResolver.isBlockedMainFrameScheme(url)) "" else url
         val id = newTabId()
@@ -680,6 +726,7 @@ class MultiTabManager @Inject constructor(
     override fun selectTab(tabId: String) {
         if (tabId == _activeTabId.value) return
         val target = _tabs.value.firstOrNull { it.id == tabId } ?: return
+        closeFindInPage()
         if (target.isIncognito) incognitoCleanupJob?.cancel()
         captureActiveThumbnail()
         val now = System.currentTimeMillis()
@@ -697,7 +744,9 @@ class MultiTabManager @Inject constructor(
         val closing = currentList[index]
         val wv = webViews[tabId]
         val blob = wv?.let { captureWebViewBundle(it) } ?: savedStateBlobs[tabId]
-        lastClosedTab = ClosedTabSnapshot(closing, blob, index)
+        val snapshot = ClosedTabSnapshot(closing, blob, index)
+        lastClosedTab = snapshot
+        recordRecentlyClosed(snapshot)
 
         destroyWebView(tabId)
         savedStateBlobs.remove(tabId)
@@ -705,6 +754,7 @@ class MultiTabManager @Inject constructor(
 
         val remaining = currentList.toMutableList().apply { removeAt(index) }
         val wasActive = _activeTabId.value == tabId
+        if (wasActive) closeFindInPage()
 
         if (remaining.isEmpty()) {
             val replacement = TabState(id = newTabId(), isIncognito = false)
@@ -735,6 +785,18 @@ class MultiTabManager @Inject constructor(
     override fun undoCloseTab(): Boolean {
         val snapshot = lastClosedTab ?: return false
         lastClosedTab = null
+        removeRecentlyClosed(snapshot.state.id)
+        return restoreSnapshot(snapshot)
+    }
+
+    override fun restoreRecentlyClosedTab(id: String): Boolean {
+        val snapshot = recentlyClosedSnapshots.firstOrNull { it.state.id == id } ?: return false
+        removeRecentlyClosed(id)
+        if (lastClosedTab?.state?.id == id) lastClosedTab = null
+        return restoreSnapshot(snapshot)
+    }
+
+    private fun restoreSnapshot(snapshot: ClosedTabSnapshot): Boolean {
         if (snapshot.state.isIncognito) incognitoCleanupJob?.cancel()
         snapshot.stateBlob?.let { savedStateBlobs[snapshot.state.id] = it }
         _tabs.update { current ->
@@ -750,10 +812,41 @@ class MultiTabManager @Inject constructor(
         return true
     }
 
+    private fun recordRecentlyClosed(snapshot: ClosedTabSnapshot) {
+        if (snapshot.state.isIncognito || snapshot.state.isNewTab || snapshot.state.url.isBlank()) return
+        recentlyClosedSnapshots.removeAll { it.state.id == snapshot.state.id }
+        recentlyClosedSnapshots.addFirst(snapshot)
+        while (recentlyClosedSnapshots.size > MAX_RECENTLY_CLOSED) {
+            recentlyClosedSnapshots.removeLast()
+        }
+        publishRecentlyClosed()
+    }
+
+    private fun removeRecentlyClosed(id: String) {
+        if (recentlyClosedSnapshots.removeAll { it.state.id == id }) {
+            publishRecentlyClosed()
+        }
+    }
+
+    private fun publishRecentlyClosed() {
+        _recentlyClosedTabs.value = recentlyClosedSnapshots.map {
+            RecentlyClosedTab(
+                id = it.state.id,
+                url = it.state.url,
+                title = it.state.title.ifBlank { UrlResolver.extractHost(it.state.url) },
+                closedAt = it.closedAt,
+            )
+        }
+    }
+
     override fun closeAllTabs(isIncognito: Boolean) {
         if (isIncognito) incognitoCleanupJob?.cancel()
         val toClose = _tabs.value.filter { it.isIncognito == isIncognito }
-        toClose.forEach { tab ->
+        toClose.forEachIndexed { idx, tab ->
+            if (!isIncognito) {
+                val blob = webViews[tab.id]?.let { captureWebViewBundle(it) } ?: savedStateBlobs[tab.id]
+                recordRecentlyClosed(ClosedTabSnapshot(tab, blob, idx))
+            }
             destroyWebView(tab.id)
             savedStateBlobs.remove(tab.id)
             thumbnailStore.remove(tab.id, isIncognito)
@@ -791,6 +884,52 @@ class MultiTabManager @Inject constructor(
     override fun loadThumbnail(tabId: String, isIncognito: Boolean): Bitmap? =
         thumbnailStore.load(tabId, isIncognito)
 
+    override fun loadFavicon(url: String, isIncognito: Boolean): Bitmap? =
+        faviconStore.load(url, isIncognito)
+
+    override fun switchTabByOffset(offset: Int): Boolean {
+        if (offset == 0) return false
+        val active = _activeTabState.value
+        val section = _tabs.value.filter { it.isIncognito == active.isIncognito }
+        if (section.size <= 1) return false
+        val currentIdx = section.indexOfFirst { it.id == active.id }
+        if (currentIdx < 0) return false
+        val targetIdx = currentIdx + offset
+        if (targetIdx !in section.indices) return false
+        selectTab(section[targetIdx].id)
+        return true
+    }
+
+    override fun openFindInPage() {
+        val active = _activeTabState.value
+        if (active.isNewTab || active.isCrashed) return
+        _findState.value = FindInPageState(isActive = true)
+    }
+
+    override fun closeFindInPage() {
+        if (!_findState.value.isActive) return
+        webViews[_activeTabId.value]?.clearMatches()
+        _findState.value = FindInPageState()
+    }
+
+    override fun findInPage(query: String) {
+        val active = _activeTabState.value
+        if (active.isNewTab || active.isCrashed) return
+        val wv = webViews[active.id]
+        if (query.isEmpty()) {
+            wv?.clearMatches()
+            _findState.value = FindInPageState(isActive = true, query = "")
+            return
+        }
+        _findState.value = FindInPageState(isActive = true, query = query)
+        wv?.findAllAsync(query)
+    }
+
+    override fun findNext(forward: Boolean) {
+        if (!_findState.value.isActive || _findState.value.query.isEmpty()) return
+        webViews[_activeTabId.value]?.findNext(forward)
+    }
+
     override fun loadInput(input: String, searchEngine: SearchEngine) {
         val trimmed = input.trim()
         if (trimmed.isEmpty()) return
@@ -803,6 +942,7 @@ class MultiTabManager @Inject constructor(
 
     override fun loadUrl(url: String) {
         if (UrlResolver.isBlockedMainFrameScheme(url)) return
+        closeFindInPage()
         val active = _activeTabState.value
         if (lastHomeSnapshot?.state?.id == active.id) {
             lastHomeSnapshot = null
@@ -816,6 +956,8 @@ class MultiTabManager @Inject constructor(
                 isCrashed = false,
                 sslErrorUrl = null,
                 sslErrorMessage = null,
+                loadErrorUrl = null,
+                loadErrorMessage = null,
                 isLocationSpoofed = locationSpoofer.isSpoofingActiveForHost(host),
                 securityState = securityStateForUrl(url),
             )
@@ -826,6 +968,7 @@ class MultiTabManager @Inject constructor(
     }
 
     override fun goHome() {
+        closeFindInPage()
         val active = _activeTabState.value
         if (!active.isNewTab) {
             val wv = webViews[active.id]
@@ -890,7 +1033,14 @@ class MultiTabManager @Inject constructor(
             recoverFromCrash()
             return
         }
-        updateTab(state.id) { it.copy(sslErrorUrl = null, sslErrorMessage = null) }
+        updateTab(state.id) {
+            it.copy(
+                sslErrorUrl = null,
+                sslErrorMessage = null,
+                loadErrorUrl = null,
+                loadErrorMessage = null,
+            )
+        }
         webViews[state.id]?.reload()
     }
 
@@ -964,6 +1114,8 @@ class MultiTabManager @Inject constructor(
                 it.copy(
                     sslErrorUrl = null,
                     sslErrorMessage = null,
+                    loadErrorUrl = null,
+                    loadErrorMessage = null,
                     canGoBack = wv.canGoBack(),
                     canGoForward = wv.canGoForward(),
                 )
@@ -979,6 +1131,7 @@ class MultiTabManager @Inject constructor(
         val state = _activeTabState.value
         val wv = webViews[state.id] ?: return false
         return if (wv.canGoForward()) {
+            updateTab(state.id) { it.copy(loadErrorUrl = null, loadErrorMessage = null) }
             wv.goForward()
             true
         } else {
@@ -1073,6 +1226,7 @@ class MultiTabManager @Inject constructor(
             savedStateBlobs.remove(closed.state.id)
         }
         thumbnailStore.clearIncognito()
+        faviconStore.clearIncognito()
         if (webViewFactory.supportsMultiProfile) {
             webViewFactory.deleteIncognitoProfile()
         } else {
@@ -1141,4 +1295,8 @@ class MultiTabManager @Inject constructor(
     }
 
     private fun newTabId(): String = UUID.randomUUID().toString()
+
+    companion object {
+        private const val MAX_RECENTLY_CLOSED = 15
+    }
 }

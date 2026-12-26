@@ -17,4 +17,11 @@
     <string name="tabs_close_all_normal_message">確定關閉全部 %1$d 個分頁嗎？</string>
     <string name="tabs_close_all_incognito_message">確定關閉全部 %1$d 個無痕分頁並清除無痕資料嗎？</string>
     <string name="tabs_cancel">取消</string>
+    <string name="tabs_search">搜尋分頁</string>
+    <string name="tabs_search_hint">搜尋已開啟的分頁</string>
+    <string name="tabs_search_close">關閉搜尋</string>
+    <string name="tabs_search_no_results">無符合分頁</string>
+    <string name="tabs_recently_closed">最近關閉</string>
+    <string name="tabs_recently_closed_count">最近關閉（%1$d）</string>
+    <string name="tabs_recently_closed_empty">暫無最近關閉的分頁</string>
 </resources>

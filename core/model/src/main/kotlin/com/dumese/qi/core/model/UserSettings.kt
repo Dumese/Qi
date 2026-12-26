@@ -37,6 +37,7 @@ data class ProxySettings(
     val mode: ProxyMode = ProxyMode.Rule,
     val selectedNodeId: Long? = null,
     val autoSelect: Boolean = false,
+    val allowPinSha256Insecure: Boolean = false,
 )
 
 @Serializable
@@ -54,6 +55,9 @@ data class UserSettings(
     val dynamicColor: Boolean = true,
     val webDarkMode: WebDarkMode = WebDarkMode.FollowApp,
     val toolbarAutoHide: Boolean = true,
+    val bottomToolbar: Boolean = false,
+    val textZoom: Int = 100,
+    val hiddenShortcutHosts: Set<String> = emptySet(),
     val adBlockEnabled: Boolean = true,
     val trackingProtection: Boolean = true,
     val blockThirdPartyCookies: Boolean = true,

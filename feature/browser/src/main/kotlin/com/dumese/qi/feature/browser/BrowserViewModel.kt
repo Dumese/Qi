@@ -1,6 +1,8 @@
 package com.dumese.qi.feature.browser
 
 import android.app.Activity
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.webkit.WebView
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -8,8 +10,10 @@ import com.dumese.qi.core.adblock.AdBlockEngine
 import com.dumese.qi.core.browser.BackHistoryItem
 import com.dumese.qi.core.browser.BrowserRequest
 import com.dumese.qi.core.browser.CustomViewState
+import com.dumese.qi.core.browser.FindInPageState
 import com.dumese.qi.core.browser.TabManager
 import com.dumese.qi.core.browser.TabState
+import com.dumese.qi.core.common.dispatcher.IoDispatcher
 import com.dumese.qi.core.common.url.UrlResolver
 import com.dumese.qi.core.data.repository.BookmarkRepository
 import com.dumese.qi.core.data.repository.HistoryRepository
@@ -21,6 +25,7 @@ import com.dumese.qi.core.download.DownloadManager
 import com.dumese.qi.core.model.AddressSuggestion
 import com.dumese.qi.core.model.ClearDataType
 import com.dumese.qi.core.model.ClearTimeRange
+import com.dumese.qi.core.model.HistoryEntry
 import com.dumese.qi.core.model.NewDownloadRequest
 import com.dumese.qi.core.model.PermissionPolicy
 import com.dumese.qi.core.model.ProxyMode
@@ -33,6 +38,7 @@ import com.dumese.qi.core.proxy.ProxyStatus
 import com.dumese.qi.core.sniffer.ResourceSniffer
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,9 +50,56 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import javax.inject.Inject
+
+data class TopSiteShortcut(
+    val host: String,
+    val url: String,
+    val title: String,
+    val visitCount: Int,
+)
+
+internal fun buildTopSiteShortcuts(
+    entries: List<HistoryEntry>,
+    hiddenHosts: Set<String>,
+    limit: Int = 8,
+): List<TopSiteShortcut> {
+    if (entries.isEmpty()) return emptyList()
+    val hiddenNormalized = hiddenHosts.map { it.lowercase() }.toSet()
+    val grouped = LinkedHashMap<String, MutableList<HistoryEntry>>()
+    entries.forEach { entry ->
+        if (!UrlResolver.isHttpOrHttpsUrl(entry.url)) return@forEach
+        val host = UrlResolver.extractHost(entry.url).lowercase()
+        if (host.isBlank() || host in hiddenNormalized) return@forEach
+        grouped.getOrPut(host) { mutableListOf() }.add(entry)
+    }
+    return grouped.entries.map { (host, hostEntries) ->
+        val representative = hostEntries.maxWithOrNull(
+            compareBy<HistoryEntry> { it.visitCount }.thenBy { it.lastVisitAt },
+        ) ?: hostEntries.first()
+        val totalVisits = hostEntries.sumOf { it.visitCount }
+        val latestVisit = hostEntries.maxOf { it.lastVisitAt }
+        Triple(
+            TopSiteShortcut(
+                host = host,
+                url = representative.url,
+                title = representative.title.ifBlank { host },
+                visitCount = totalVisits,
+            ),
+            totalVisits,
+            latestVisit,
+        )
+    }.sortedWith(
+        compareByDescending<Triple<TopSiteShortcut, Int, Long>> { it.second }
+            .thenByDescending { it.third },
+    ).take(limit).map { it.first }
+}
 
 data class BrowserUiState(
     val tab: TabState = TabState(),
@@ -55,10 +108,12 @@ data class BrowserUiState(
     val incognitoTabCount: Int = 0,
     val sniffedCount: Int = 0,
     val toolbarAutoHide: Boolean = true,
+    val bottomToolbar: Boolean = false,
     val incognitoSecureFlag: Boolean = true,
     val downloadThreads: Int = 4,
     val isBookmarked: Boolean = false,
     val isSiteAdBlockEnabled: Boolean = true,
+    val currentSiteSetting: SiteSetting? = null,
     val webDarkMode: WebDarkMode = WebDarkMode.FollowApp,
     val proxyStatus: ProxyStatus = ProxyStatus(),
     val searchEngines: List<SearchEngine> = SearchEngine.BuiltIn,
@@ -66,7 +121,9 @@ data class BrowserUiState(
     val overrideSearchEngine: SearchEngine? = null,
     val isAddressBarEditing: Boolean = false,
     val isMenuVisible: Boolean = false,
+    val findState: FindInPageState = FindInPageState(),
     val suggestions: List<AddressSuggestion> = emptyList(),
+    val topSites: List<TopSiteShortcut> = emptyList(),
 ) {
     val activeSearchEngine: SearchEngine get() = overrideSearchEngine ?: defaultSearchEngine
     val displayedTabCount: Int get() = if (tab.isIncognito) incognitoTabCount.coerceAtLeast(1) else normalTabCount.coerceAtLeast(1)
@@ -87,6 +144,8 @@ class BrowserViewModel @Inject constructor(
     private val proxyRepository: ProxyRepository,
     private val downloadManager: DownloadManager,
     private val resourceSniffer: ResourceSniffer,
+    private val okHttpClient: OkHttpClient,
+    @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
 
     private val isAddressBarEditing = MutableStateFlow(false)
@@ -114,6 +173,22 @@ class BrowserViewModel @Inject constructor(
         resourceSniffer.observeResources(tabId)
     }
 
+    private val currentSiteSettingFlow = combine(
+        tabManager.activeTabState,
+        siteSettingRepository.observeAll(),
+    ) { tab, allSites ->
+        val host = UrlResolver.extractHost(tab.url).lowercase()
+        if (host.isBlank()) null
+        else allSites.firstOrNull { it.host.equals(host, ignoreCase = true) }
+    }
+
+    private val topSitesFlow = combine(
+        historyRepository.observeRecent(200),
+        userSettingsRepository.userSettings,
+    ) { entries, settings ->
+        buildTopSiteShortcuts(entries, settings.hiddenShortcutHosts)
+    }
+
     val uiState: StateFlow<BrowserUiState> = combine(
         combine(
             tabManager.activeTabState,
@@ -129,18 +204,21 @@ class BrowserViewModel @Inject constructor(
             searchEngineRepository.observeAll(),
             proxyController.status,
             isBookmarkedFlow,
-        ) { settings, engines, proxy, bookmarked ->
-            DataTuple(settings, engines, proxy, bookmarked)
+            currentSiteSettingFlow,
+        ) { settings, engines, proxy, bookmarked, siteSetting ->
+            DataTuple(settings, engines, proxy, bookmarked, siteSetting)
         },
         combine(
             isAddressBarEditing,
             isMenuVisible,
             overrideSearchEngine,
             suggestions,
-        ) { editing, menu, overrideEngine, sugg ->
-            OverlayTuple(editing, menu, overrideEngine, sugg)
+            tabManager.findState,
+        ) { editing, menu, overrideEngine, sugg, find ->
+            OverlayTuple(editing, menu, overrideEngine, sugg, find)
         },
-    ) { tabTuple, dataTuple, overlay ->
+        topSitesFlow,
+    ) { tabTuple, dataTuple, overlay, topSites ->
         val host = UrlResolver.extractHost(tabTuple.tab.url)
         val siteBlocked = host.isNotBlank() && adBlockEngine.isSiteWhitelisted(host)
         val defaultEngine = dataTuple.engines.firstOrNull { it.id == dataTuple.settings.searchEngineId }
@@ -152,10 +230,12 @@ class BrowserViewModel @Inject constructor(
             incognitoTabCount = tabTuple.incognitoCount,
             sniffedCount = tabTuple.sniffedCount,
             toolbarAutoHide = dataTuple.settings.toolbarAutoHide,
+            bottomToolbar = dataTuple.settings.bottomToolbar,
             incognitoSecureFlag = dataTuple.settings.incognitoSecureFlag,
             downloadThreads = dataTuple.settings.downloadThreads,
             isBookmarked = dataTuple.bookmarked,
             isSiteAdBlockEnabled = !siteBlocked,
+            currentSiteSetting = dataTuple.siteSetting,
             webDarkMode = dataTuple.settings.webDarkMode,
             proxyStatus = dataTuple.proxy,
             searchEngines = dataTuple.engines,
@@ -163,7 +243,9 @@ class BrowserViewModel @Inject constructor(
             overrideSearchEngine = overlay.overrideEngine,
             isAddressBarEditing = overlay.editing,
             isMenuVisible = overlay.menu,
+            findState = overlay.findState,
             suggestions = overlay.suggestions,
+            topSites = if (tabTuple.tab.isIncognito) emptyList() else topSites,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -176,6 +258,7 @@ class BrowserViewModel @Inject constructor(
         val engines: List<SearchEngine>,
         val proxy: ProxyStatus,
         val bookmarked: Boolean,
+        val siteSetting: SiteSetting?,
     )
 
     private data class TabTuple(
@@ -191,6 +274,7 @@ class BrowserViewModel @Inject constructor(
         val menu: Boolean,
         val overrideEngine: SearchEngine?,
         val suggestions: List<AddressSuggestion>,
+        val findState: FindInPageState,
     )
 
     fun getOrCreateWebView(): WebView = tabManager.getOrCreateActiveWebView()
@@ -240,11 +324,88 @@ class BrowserViewModel @Inject constructor(
                         key = "hi_${it.id}",
                         title = it.title,
                         url = it.url,
+                        id = it.id,
                     )
                 }
             // Top-down relevance order to sit right beneath the Chrome-style top address bar
             suggestions.value = bookmarks + history
         }
+    }
+
+    fun deleteHistorySuggestion(id: Long, currentQuery: String) {
+        if (id <= 0L) return
+        viewModelScope.launch {
+            historyRepository.deleteById(id)
+            updateSuggestions(currentQuery)
+        }
+    }
+
+    fun switchTabByOffset(offset: Int): Boolean = tabManager.switchTabByOffset(offset)
+
+    fun openFindInPage() {
+        closeMenu()
+        closeAddressBar()
+        tabManager.openFindInPage()
+    }
+
+    fun closeFindInPage() = tabManager.closeFindInPage()
+
+    fun findInPage(query: String) = tabManager.findInPage(query)
+
+    fun findNext(forward: Boolean) = tabManager.findNext(forward)
+
+    /** 通过应用内 OkHttpClient（跟随内置代理）安全加载长按图片缩略图，仅存内存且限大小。 */
+    suspend fun loadImagePreview(url: String, isIncognito: Boolean): Bitmap? = withContext(ioDispatcher) {
+        if (!UrlResolver.isHttpOrHttpsUrl(url)) return@withContext null
+        runCatching {
+            val builder = Request.Builder().url(url)
+            val pageUrl = tabManager.activeTabState.value.url
+            if (pageUrl.isNotBlank()) builder.header("Referer", pageUrl)
+            val ua = tabManager.getActiveUserAgent()
+            if (ua.isNotBlank()) builder.header("User-Agent", ua)
+            val cookie = tabManager.getCookiesForUrl(url, isIncognito)
+            if (cookie.isNotBlank()) builder.header("Cookie", cookie)
+            okHttpClient.newCall(builder.build()).execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                val contentType = response.header("Content-Type").orEmpty()
+                if (contentType.isNotBlank() && !contentType.startsWith("image/", ignoreCase = true)) {
+                    return@use null
+                }
+                val bytes = readLimitedBytes(response.body.byteStream(), MAX_PREVIEW_BYTES) ?: return@use null
+                decodeScaledPreview(bytes, MAX_PREVIEW_PX)
+            }
+        }.getOrNull()
+    }
+
+    private fun readLimitedBytes(stream: java.io.InputStream, maxBytes: Int): ByteArray? {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(8 * 1024)
+        var total = 0
+        while (true) {
+            val read = stream.read(buf)
+            if (read <= 0) break
+            total += read
+            if (total > maxBytes) return null
+            out.write(buf, 0, read)
+        }
+        return out.toByteArray()
+    }
+
+    private fun decodeScaledPreview(bytes: ByteArray, maxEdgePx: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (bounds.outWidth / sample > maxEdgePx * 2 || bounds.outHeight / sample > maxEdgePx * 2) {
+            sample *= 2
+        }
+        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)
+    }
+
+    companion object {
+        private const val MAX_PREVIEW_BYTES = 2 * 1024 * 1024
+        private const val MAX_PREVIEW_PX = 160
     }
 
     fun selectSearchEngine(engine: SearchEngine) {
@@ -301,6 +462,12 @@ class BrowserViewModel @Inject constructor(
             siteSettingRepository.upsert(existing.copy(adBlockEnabled = nextEnabled))
             tabManager.reload()
         }
+    }
+
+    fun updateCurrentSitePermission(resource: String, policy: PermissionPolicy) {
+        val url = uiState.value.tab.url
+        if (url.isBlank()) return
+        updatePermissionPolicy(url, listOf(resource), policy)
     }
 
     fun updatePermissionPolicy(
@@ -376,6 +543,7 @@ class BrowserViewModel @Inject constructor(
                 if (preferredNode != null) {
                     proxyController.selectNode(preferredNode)
                 }
+                proxyController.setAllowPinSha256Insecure(persisted.allowPinSha256Insecure)
                 proxyController.start(nodes, mode)
             }
         }
@@ -500,6 +668,19 @@ class BrowserViewModel @Inject constructor(
     fun stopLoading() = tabManager.stopLoading()
 
     fun toggleDesktopMode() = tabManager.toggleDesktopMode()
+
+    fun hideTopSite(host: String) {
+        val normalized = host.trim().lowercase()
+        if (normalized.isEmpty()) return
+        viewModelScope.launch {
+            userSettingsRepository.update {
+                it.copy(hiddenShortcutHosts = it.hiddenShortcutHosts + normalized)
+            }
+        }
+    }
+
+    fun loadShortcutFavicon(url: String): Bitmap? =
+        tabManager.loadFavicon(url, isIncognito = false)
 
     fun goBack(): Boolean = tabManager.goBack()
 

@@ -2,7 +2,9 @@ package com.dumese.qi.core.proxy
 
 import android.app.Service
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.os.IBinder
+import android.util.Log
 import io.nekohasekai.libbox.BridgeOptions
 import io.nekohasekai.libbox.BridgeSession
 import io.nekohasekai.libbox.CommandServer
@@ -130,7 +132,11 @@ class ProxyService : Service() {
 
         override fun triggerNativeCrash() = Unit
 
-        override fun writeDebugMessage(message: String) = Unit
+        override fun writeDebugMessage(message: String) {
+            if ((applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0 && message.isNotBlank()) {
+                Log.d("QiProxy", message)
+            }
+        }
     }
 
     private val platformInterface = object : PlatformInterface {

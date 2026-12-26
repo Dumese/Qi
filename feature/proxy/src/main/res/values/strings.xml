@@ -35,4 +35,7 @@
     <string name="proxy_test_node">Test latency</string>
     <string name="proxy_auto_select_on">Auto selecting</string>
     <string name="proxy_subscription_refresh_failed">Could not update subscription; existing nodes were kept.</string>
+    <string name="proxy_subscription_refresh_failed_reason">Subscription update failed (%1$s); existing nodes were kept.</string>
+    <string name="proxy_allow_pin_sha256_title">Allow pinSHA256 insecure fallback</string>
+    <string name="proxy_allow_pin_sha256_desc">Skips TLS certificate verification for Hysteria2 nodes carrying pinSHA256 (exposes traffic to MITM risk). Off by default.</string>
 </resources>

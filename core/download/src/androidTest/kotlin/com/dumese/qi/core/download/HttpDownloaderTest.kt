@@ -3,6 +3,7 @@ package com.dumese.qi.core.download
 import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.provider.MediaStore
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -16,6 +17,7 @@ import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -251,6 +253,83 @@ class HttpDownloaderTest {
         task.destUri?.let { createdUris += Uri.parse(it) }
         assertTrue(failed)
         assertNotEquals("Completed", task.status)
+    }
+
+    @Test
+    fun resourceChangedTwice_deletesPendingFileAndClearsDestUri() = runTest {
+        val srv = LocalHttpServer { _, range ->
+            if (range == "bytes=0-0") {
+                full200Response(ByteArray(10) { 0x31 }, etag = "")
+            } else {
+                full200Response(ByteArray(12) { 0x32 }, etag = "")
+            }
+        }.also { server = it }
+
+        val fileName = "changed_twice_${System.nanoTime()}.txt"
+        val taskId = db.downloadDao().insertTask(
+            DownloadTaskEntity(
+                url = srv.url("/dynamic.txt"),
+                fileName = fileName,
+                mime = "text/plain",
+                status = "Queued",
+                threadCount = 1,
+                createdAt = 1L,
+            ),
+        )
+
+        val failed = runCatching { downloader.download(taskId) { _, _, _ -> } }.isFailure
+        val task = db.downloadDao().getTask(taskId)!!
+        assertTrue(failed)
+        assertNull(task.destUri)
+        assertEquals(0L, task.downloadedBytes)
+        assertEquals(0, countMediaStoreEntries(fileName))
+    }
+
+    @Test
+    fun nonRangeFailure_deletesPendingFileAndClearsDestUri() = runTest {
+        val srv = LocalHttpServer { _, _ ->
+            HttpReply(
+                statusLine = "HTTP/1.1 200 OK",
+                headers = listOf(
+                    "Content-Type: application/octet-stream",
+                    "Content-Length: 100",
+                ),
+                body = ByteArray(25) { 0x33 },
+            )
+        }.also { server = it }
+
+        val fileName = "non_range_fail_${System.nanoTime()}.bin"
+        val taskId = db.downloadDao().insertTask(
+            DownloadTaskEntity(
+                url = srv.url("/broken.bin"),
+                fileName = fileName,
+                mime = "application/octet-stream",
+                status = "Queued",
+                threadCount = 1,
+                createdAt = 1L,
+            ),
+        )
+
+        val failed = runCatching { downloader.download(taskId) { _, _, _ -> } }.isFailure
+        val task = db.downloadDao().getTask(taskId)!!
+        assertTrue(failed)
+        assertNull(task.destUri)
+        assertEquals(0L, task.downloadedBytes)
+        assertEquals(0, countMediaStoreEntries(fileName))
+    }
+
+    private fun countMediaStoreEntries(fileName: String): Int {
+        val uri = MediaStore.setIncludePending(MediaStore.Downloads.EXTERNAL_CONTENT_URI)
+        context.contentResolver.query(
+            uri,
+            arrayOf(MediaStore.Downloads._ID),
+            "${MediaStore.Downloads.DISPLAY_NAME} = ?",
+            arrayOf(fileName),
+            null,
+        )?.use { cursor ->
+            return cursor.count
+        }
+        return 0
     }
 
     private fun writeBytes(uri: Uri, bytes: ByteArray) {

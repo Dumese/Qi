@@ -22,4 +22,9 @@
     <string name="history_open_new_tab">在新分頁開啟</string>
     <string name="history_open_incognito">在無痕分頁開啟</string>
     <string name="history_copy_link">複製連結</string>
+    <string name="history_selected_count">已選 %1$d 項</string>
+    <string name="history_select_all">全選</string>
+    <string name="history_select">選取</string>
+    <string name="history_delete_selected_title">刪除所選瀏覽紀錄？</string>
+    <string name="history_delete_selected_message">確定刪除選取的 %1$d 筆瀏覽紀錄嗎？</string>
 </resources>

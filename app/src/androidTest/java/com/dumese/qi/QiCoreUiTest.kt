@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -161,7 +162,13 @@ class QiCoreUiTest {
     @Test
     fun downloadsScreen_showsCancelledTabAndSwitchesSelection() {
         openMoreMenu()
-        composeRule.onNodeWithText(str(BrowserR.string.browser_downloads)).performClick()
+        // 主菜单已去掉重复的「下载」列表行，从顶部快捷图标栏进入
+        val downloadsLabel = str(BrowserR.string.browser_downloads)
+        composeRule.onAllNodesWithText(downloadsLabel, useUnmergedTree = true)
+            .fetchSemanticsNodes().let { nodes ->
+                assertTrue("Expected no duplicate Downloads text row in more menu", nodes.isEmpty())
+            }
+        composeRule.onNodeWithContentDescription(downloadsLabel, useUnmergedTree = true).performClick()
         waitForText(str(DownloadsR.string.downloads_title))
 
         val cancelledLabel = str(DownloadsR.string.downloads_tab_cancelled)
@@ -176,8 +183,10 @@ class QiCoreUiTest {
     }
 
     @Test
-    fun settingsNavigation_opensSiteSettingsCleanly() {
+    fun settingsNavigation_opensSiteSettingsAndAddsManualSite() {
         val siteSettingsTitle = str(SettingsR.string.settings_site_settings)
+        val addSiteLabel = str(SettingsR.string.settings_site_add)
+        val testHost = "uitest-site.example"
         openMoreMenu()
         composeRule.onNodeWithText(str(BrowserR.string.browser_settings)).performClick()
         waitForText(str(SettingsR.string.settings_title))
@@ -189,8 +198,39 @@ class QiCoreUiTest {
                 .fetchSemanticsNodes().isEmpty()
         }
         composeRule.onNodeWithText(siteSettingsTitle).assertIsDisplayed()
+
+        composeRule.onNodeWithContentDescription(addSiteLabel, useUnmergedTree = true).performClick()
+        val hostHint = str(SettingsR.string.settings_site_host_hint)
+        waitForText(hostHint)
+        composeRule.onNodeWithText(hostHint).performTextInput(testHost)
+        composeRule.onNodeWithText(str(SettingsR.string.settings_save)).performClick()
+        // 保存后直接打开该站点编辑对话框，滚到底部点击删除清理测试数据
+        waitForText(str(SettingsR.string.settings_delete))
+        composeRule.onNodeWithText(str(SettingsR.string.settings_delete))
+            .performScrollTo()
+            .performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithText(str(SettingsR.string.settings_delete), useUnmergedTree = true)
+                .fetchSemanticsNodes().isEmpty()
+        }
+
         composeRule.onNodeWithContentDescription(str(SettingsR.string.settings_back), useUnmergedTree = true)
             .performClick()
         waitForText(str(SettingsR.string.settings_title))
+    }
+
+    @Test
+    fun settings_bottomToolbarToggleAndRestore() {
+        val bottomToolbarTitle = str(SettingsR.string.settings_bottom_toolbar)
+        openMoreMenu()
+        composeRule.onNodeWithText(str(BrowserR.string.browser_settings)).performClick()
+        waitForText(str(SettingsR.string.settings_title))
+
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(bottomToolbarTitle))
+        composeRule.onNodeWithText(bottomToolbarTitle).performClick()
+        composeRule.waitForIdle()
+        // 恢复默认顶部栏，避免影响后续测试
+        composeRule.onNodeWithText(bottomToolbarTitle).performClick()
+        composeRule.waitForIdle()
     }
 }

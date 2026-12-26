@@ -1,5 +1,7 @@
 package com.dumese.qi.feature.downloads
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -134,8 +136,13 @@ internal fun ActiveDownloadCard(
                     if (task.status != DownloadStatus.Cancelled) {
                         Spacer(modifier = Modifier.height(6.dp))
                         if (task.totalBytes > 0L) {
+                            val animatedProgress by animateFloatAsState(
+                                targetValue = task.progressFraction.coerceIn(0f, 1f),
+                                animationSpec = tween(durationMillis = 320),
+                                label = "download_progress",
+                            )
                             LinearProgressIndicator(
-                                progress = { task.progressFraction },
+                                progress = { animatedProgress },
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         } else if (task.status in setOf(

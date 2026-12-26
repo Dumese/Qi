@@ -106,4 +106,14 @@
     <string name="settings_filter_update_failed">更新に失敗しました: %1$s</string>
     <string name="settings_filter_delete_title">購読を削除しますか？</string>
     <string name="settings_filter_delete_message">フィルタ購読「%1$s」を削除しますか？</string>
+    <string name="settings_bottom_toolbar">アドレスバーを下部に配置</string>
+    <string name="settings_bottom_toolbar_desc">片手で操作しやすくなります</string>
+    <string name="settings_site_add">サイトを追加</string>
+    <string name="settings_site_host_hint">ドメイン（例: example.com）</string>
+    <string name="settings_site_search_hint">サイトを検索</string>
+    <string name="settings_site_no_results">一致するサイトがありません</string>
+    <string name="settings_text_zoom">テキスト拡大率</string>
+    <string name="settings_text_zoom_value">%1$d%%</string>
+    <string name="settings_text_zoom_preview">Webページの文字サイズ見本</string>
+    <string name="settings_text_zoom_reset">100% にリセット</string>
 </resources>

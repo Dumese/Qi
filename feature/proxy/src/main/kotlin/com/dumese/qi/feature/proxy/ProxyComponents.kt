@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dumese.qi.core.model.ProxyNode
 import com.dumese.qi.core.proxy.DefaultProxyController
+import com.dumese.qi.core.proxy.ProxyShareLinkParser
 import com.dumese.qi.core.ui.component.ChromePopupMenu
 import com.dumese.qi.core.ui.component.ChromePopupMenuItem
 import com.dumese.qi.core.ui.component.chromeCardPosition
@@ -156,8 +157,11 @@ internal fun ProxyNodeCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    val hasPinSha256 = remember(node.outboundJson) {
+                        ProxyShareLinkParser.hasPinSha256(node.outboundJson)
+                    }
                     Text(
-                        text = node.protocol,
+                        text = if (hasPinSha256) "${node.protocol} · pinSHA256" else node.protocol,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

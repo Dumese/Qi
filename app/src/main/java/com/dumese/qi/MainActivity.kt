@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -50,6 +51,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import com.dumese.qi.core.designsystem.component.QiLogo
+import com.dumese.qi.core.ui.component.FaviconProvider
+import com.dumese.qi.core.ui.component.LocalFaviconProvider
+import com.dumese.qi.core.ui.component.LocalFaviconVersion
+import com.dumese.qi.core.ui.component.SiteFavicon
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -166,6 +172,7 @@ class MainActivity : AppCompatActivity() {
             QiTheme(darkTheme = darkTheme, dynamicColor = settings.dynamicColor) {
                 QiApp(
                     tabManager = tabManager,
+                    bottomToolbar = settings.bottomToolbar,
                     pendingIntent = pendingIntent,
                     onConsumePendingIntent = { pendingIntentEvent.value = null },
                     onTabSwitcherIncognitoVisibleChanged = { tabSwitcherIncognitoVisible = it },
@@ -263,12 +270,17 @@ class MainActivity : AppCompatActivity() {
 @Composable
 private fun QiApp(
     tabManager: TabManager,
+    bottomToolbar: Boolean,
     pendingIntent: PendingAppIntent?,
     onConsumePendingIntent: () -> Unit,
     onTabSwitcherIncognitoVisibleChanged: (Boolean) -> Unit,
 ) {
     val backStack = rememberNavBackStack(BrowserNavKey)
     val tabTransition = remember { TabSwitcherTransitionController() }
+    val faviconVersion by tabManager.faviconVersion.collectAsStateWithLifecycle()
+    val faviconProvider = remember(tabManager) {
+        FaviconProvider { url, isIncognito -> tabManager.loadFavicon(url, isIncognito) }
+    }
     val popBack: () -> Unit = {
         if (backStack.size > 1) {
             backStack.removeLastOrNull()
@@ -305,7 +317,11 @@ private fun QiApp(
         onConsumePendingIntent()
     }
 
-    CompositionLocalProvider(LocalTabSwitcherTransition provides tabTransition) {
+    CompositionLocalProvider(
+        LocalTabSwitcherTransition provides tabTransition,
+        LocalFaviconProvider provides faviconProvider,
+        LocalFaviconVersion provides faviconVersion,
+    ) {
     Box(modifier = Modifier.fillMaxSize()) {
     NavDisplay(
         backStack = backStack,
@@ -385,8 +401,10 @@ private fun QiApp(
                 onOpenProxy = { backStack.add(ProxyNavKey) },
                 onOpenLocation = { backStack.add(LocationNavKey) },
                 onOpenSettings = { backStack.add(SettingsNavKey) },
+                onOpenSiteSettings = { backStack.add(SiteSettingsNavKey) },
             )
             tabsEntries(
+                bottomToolbar = bottomToolbar,
                 onClose = popBack,
                 onIncognitoSectionVisibleChanged = onTabSwitcherIncognitoVisibleChanged,
             )
@@ -441,6 +459,7 @@ private fun QiApp(
         TabSwitcherTransitionOverlay(
             spec = spec,
             controller = tabTransition,
+            bottomToolbar = bottomToolbar,
             onFinished = { tabTransition.finish() },
         )
     }
@@ -466,6 +485,7 @@ private fun isSubPageTransition(parentKey: Any, childKey: Any): Boolean {
 private fun TabSwitcherTransitionOverlay(
     spec: TabTransitionSpec,
     controller: TabSwitcherTransitionController,
+    bottomToolbar: Boolean,
     onFinished: () -> Unit,
 ) {
     val progress = remember(spec.token) { Animatable(0f) }
@@ -498,6 +518,7 @@ private fun TabSwitcherTransitionOverlay(
     val density = LocalDensity.current
     val statusBarTopPx = WindowInsets.statusBars.getTop(density).toFloat()
     val statusBarTopDp = with(density) { statusBarTopPx.toDp() }
+    val navBarBottomDp = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
     val headerHeightPx = with(density) { 36.dp.toPx() }
     val t = progress.value
     val frac = if (spec.isShrinking) t else (1f - t)
@@ -527,20 +548,20 @@ private fun TabSwitcherTransitionOverlay(
 
     QiTheme(incognito = spec.isIncognito) {
         Box(modifier = Modifier.fillMaxSize()) {
-            // 与 Chrome 145 一致：缩放途中同步交叉淡化顶栏，避免冻结在标签切换器顶栏
+            // 与 Chrome 145 一致：缩放途中同步交叉淡化工具栏，位置跟随用户设置
             if (browserTopBarAlpha > 0.01f) {
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
                     modifier = Modifier
-                        .align(Alignment.TopCenter)
+                        .align(if (bottomToolbar) Alignment.BottomCenter else Alignment.TopCenter)
                         .fillMaxWidth()
-                        .height(statusBarTopDp + 56.dp)
+                        .height(if (bottomToolbar) navBarBottomDp + 56.dp else statusBarTopDp + 56.dp)
                         .graphicsLayer { alpha = browserTopBarAlpha },
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         Row(
                             modifier = Modifier
-                                .align(Alignment.BottomCenter)
+                                .align(if (bottomToolbar) Alignment.TopCenter else Alignment.BottomCenter)
                                 .fillMaxWidth()
                                 .height(56.dp)
                                 .padding(horizontal = 4.dp),
@@ -624,11 +645,16 @@ private fun TabSwitcherTransitionOverlay(
                             contentAlignment = Alignment.Center,
                         ) {
                             if (!spec.isNewFromPlus) {
-                                Text(
-                                    text = "Qi",
-                                    style = MaterialTheme.typography.displaySmall,
-                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
-                                )
+                                if (spec.isIncognito) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.VisibilityOff,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
+                                        modifier = Modifier.size(48.dp),
+                                    )
+                                } else {
+                                    QiLogo(size = 48.dp)
+                                }
                             }
                         }
                     }
@@ -644,16 +670,22 @@ private fun TabSwitcherTransitionOverlay(
                                 .padding(start = 10.dp, end = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(
-                                imageVector = if (spec.isIncognito) {
-                                    Icons.Rounded.VisibilityOff
-                                } else {
-                                    Icons.Rounded.Public
-                                },
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.9f),
+                            SiteFavicon(
+                                url = spec.url,
+                                isIncognito = spec.isIncognito,
                                 modifier = Modifier.size(15.dp),
-                            )
+                            ) {
+                                Icon(
+                                    imageVector = if (spec.isIncognito) {
+                                        Icons.Rounded.VisibilityOff
+                                    } else {
+                                        Icons.Rounded.Public
+                                    },
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.9f),
+                                    modifier = Modifier.size(15.dp),
+                                )
+                            }
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = spec.title.ifBlank { "Qi" },

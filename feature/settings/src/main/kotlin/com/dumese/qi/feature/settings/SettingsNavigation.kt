@@ -309,6 +309,7 @@ internal fun SettingsRoute(
     var showLanguageDialog by remember { mutableStateOf(false) }
     var showClearDialog by remember { mutableStateOf(false) }
     var showClearOnExitDialog by remember { mutableStateOf(false) }
+    var showTextZoomDialog by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
     var showProxyExportWarning by remember { mutableStateOf(false) }
     var pendingImportJson by remember { mutableStateOf<Pair<String, BackupPayload>?>(null) }
@@ -432,11 +433,7 @@ internal fun SettingsRoute(
                     title = stringResource(R.string.settings_search_engine),
                     subtitle = active.name,
                     onClick = { showEngineDialog = true },
-                    trailing = {
-                        TextButton(onClick = { showAddEngineDialog = true }) {
-                            Text(stringResource(R.string.settings_custom_engine_add))
-                        }
-                    },
+                    trailing = { ChevronIcon() },
                 )
             }
             item {
@@ -482,11 +479,28 @@ internal fun SettingsRoute(
                 )
             }
             item {
+                ChromeSettingCardRow(
+                    position = ChromeCardPosition.Middle,
+                    title = stringResource(R.string.settings_text_zoom),
+                    subtitle = stringResource(R.string.settings_text_zoom_value, settings.textZoom),
+                    onClick = { showTextZoomDialog = true },
+                )
+            }
+            item {
                 ChromeSettingSwitchRow(
-                    position = ChromeCardPosition.Last,
+                    position = ChromeCardPosition.Middle,
                     title = stringResource(R.string.settings_toolbar_autohide),
                     checked = settings.toolbarAutoHide,
                     onCheckedChange = { v -> viewModel.updateSettings { it.copy(toolbarAutoHide = v) } },
+                )
+            }
+            item {
+                ChromeSettingSwitchRow(
+                    position = ChromeCardPosition.Last,
+                    title = stringResource(R.string.settings_bottom_toolbar),
+                    subtitle = stringResource(R.string.settings_bottom_toolbar_desc),
+                    checked = settings.bottomToolbar,
+                    onCheckedChange = { v -> viewModel.updateSettings { it.copy(bottomToolbar = v) } },
                 )
             }
 
@@ -605,7 +619,7 @@ internal fun SettingsRoute(
                     position = ChromeCardPosition.Last,
                     title = stringResource(R.string.settings_download_location_title),
                     subtitle = stringResource(R.string.settings_download_location_desc),
-                    onClick = {},
+                    onClick = null,
                 )
             }
 
@@ -686,6 +700,10 @@ internal fun SettingsRoute(
             onSelect = { id ->
                 viewModel.updateSettings { it.copy(searchEngineId = id) }
                 showEngineDialog = false
+            },
+            onAddCustom = {
+                showEngineDialog = false
+                showAddEngineDialog = true
             },
             onDeleteCustom = { id -> viewModel.deleteCustomSearchEngine(id) },
             onDismiss = { showEngineDialog = false },
@@ -788,6 +806,17 @@ internal fun SettingsRoute(
                 showClearOnExitDialog = false
             },
             onDismiss = { showClearOnExitDialog = false },
+        )
+    }
+
+    if (showTextZoomDialog) {
+        TextZoomDialog(
+            initialZoom = settings.textZoom,
+            onConfirm = { zoom ->
+                viewModel.updateSettings { it.copy(textZoom = zoom) }
+                showTextZoomDialog = false
+            },
+            onDismiss = { showTextZoomDialog = false },
         )
     }
 

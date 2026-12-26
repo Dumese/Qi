@@ -1,5 +1,12 @@
 package com.dumese.qi.feature.settings
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,28 +19,43 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,8 +63,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -50,12 +77,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.dumese.qi.core.adblock.AdBlockEngine
+import com.dumese.qi.core.common.url.UrlResolver
 import com.dumese.qi.core.data.repository.LocationProfileRepository
 import com.dumese.qi.core.data.repository.SiteSettingRepository
 import com.dumese.qi.core.model.LocationProfile
 import com.dumese.qi.core.model.LocationSitePolicy
-import com.dumese.qi.core.model.PermissionPolicy
 import com.dumese.qi.core.model.SiteSetting
+import com.dumese.qi.core.ui.component.QiEmptyState
+import com.dumese.qi.core.ui.component.SiteFavicon
 import com.dumese.qi.core.ui.component.chromeCardPosition
 import com.dumese.qi.core.ui.component.chromeCardShape
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -107,6 +136,29 @@ internal fun SiteSettingsRoute(
     val sites by viewModel.sites.collectAsStateWithLifecycle()
     val profiles by viewModel.locationProfiles.collectAsStateWithLifecycle()
     var editingSite by remember { mutableStateOf<SiteSetting?>(null) }
+    var showAddDialog by remember { mutableStateOf(false) }
+    var isSearching by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    val searchFocusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+
+    val filteredSites = remember(sites, searchQuery, isSearching) {
+        val q = searchQuery.trim().lowercase()
+        if (isSearching && q.isNotEmpty()) sites.filter { it.host.lowercase().contains(q) }
+        else sites
+    }
+
+    BackHandler(enabled = isSearching) {
+        isSearching = false
+        searchQuery = ""
+    }
+
+    LaunchedEffect(isSearching) {
+        if (isSearching) {
+            searchFocusRequester.requestFocus()
+            keyboardController?.show()
+        }
+    }
 
     val pageBackground = MaterialTheme.colorScheme.surfaceContainer
     val adblockOnLabel = stringResource(R.string.settings_site_adblock_on)
@@ -119,42 +171,113 @@ internal fun SiteSettingsRoute(
 
     Scaffold(
         containerColor = pageBackground,
+        floatingActionButton = {
+            if (!isSearching) {
+                FloatingActionButton(onClick = { showAddDialog = true }) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = stringResource(R.string.settings_site_add),
+                    )
+                }
+            }
+        },
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = pageBackground,
                     scrolledContainerColor = pageBackground,
                 ),
-                title = { Text(stringResource(R.string.settings_site_settings)) },
+                title = {
+                    AnimatedContent(
+                        targetState = isSearching,
+                        transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
+                        label = "site_settings_search_title",
+                    ) { searching ->
+                        if (searching) {
+                            TextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                placeholder = { Text(stringResource(R.string.settings_site_search_hint)) },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(onSearch = { keyboardController?.hide() }),
+                                colors = TextFieldDefaults.colors(
+                                    focusedContainerColor = Color.Transparent,
+                                    unfocusedContainerColor = Color.Transparent,
+                                    focusedIndicatorColor = Color.Transparent,
+                                    unfocusedIndicatorColor = Color.Transparent,
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(searchFocusRequester),
+                            )
+                        } else {
+                            Text(stringResource(R.string.settings_site_settings))
+                        }
+                    }
+                },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(
+                        onClick = {
+                            if (isSearching) {
+                                isSearching = false
+                                searchQuery = ""
+                            } else {
+                                onBack()
+                            }
+                        },
+                    ) {
                         Icon(
                             Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = stringResource(R.string.settings_back),
                         )
                     }
                 },
+                actions = {
+                    if (isSearching) {
+                        IconButton(
+                            onClick = {
+                                if (searchQuery.isNotEmpty()) {
+                                    searchQuery = ""
+                                } else {
+                                    isSearching = false
+                                }
+                            },
+                        ) {
+                            Icon(
+                                Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.settings_cancel),
+                            )
+                        }
+                    } else if (sites.isNotEmpty()) {
+                        IconButton(onClick = { isSearching = true }) {
+                            Icon(
+                                Icons.Rounded.Search,
+                                contentDescription = stringResource(R.string.settings_site_search_hint),
+                            )
+                        }
+                    }
+                },
             )
         },
     ) { innerPadding ->
-        if (sites.isEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxSize().padding(innerPadding).padding(24.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = stringResource(R.string.settings_site_settings_empty),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+        if (filteredSites.isEmpty()) {
+            QiEmptyState(
+                title = if (isSearching && searchQuery.isNotBlank()) {
+                    stringResource(R.string.settings_site_no_results)
+                } else {
+                    stringResource(R.string.settings_site_settings_empty)
+                },
+                icon = if (isSearching) Icons.Rounded.Search else Icons.Rounded.Public,
+                modifier = Modifier.padding(innerPadding),
+            )
         } else LazyColumn(
             modifier = Modifier.fillMaxSize().padding(innerPadding),
-            contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
+            contentPadding = PaddingValues(top = 12.dp, bottom = 88.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            itemsIndexed(items = sites, key = { _, s -> s.host }) { idx, site ->
-                val shape = chromeCardShape(chromeCardPosition(idx, sites.size))
+            itemsIndexed(items = filteredSites, key = { _, s -> s.host }) { idx, site ->
+                val shape = chromeCardShape(chromeCardPosition(idx, filteredSites.size))
                 val locLabel = locationPolicyLabel(site.locationPolicy)
                 Surface(
                     modifier = Modifier
@@ -169,9 +292,31 @@ internal fun SiteSettingsRoute(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 58.dp)
-                            .padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+                            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .background(
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    shape = RoundedCornerShape(10.dp),
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            SiteFavicon(
+                                url = "https://${site.host}",
+                                modifier = Modifier.size(20.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Public,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = site.host,
@@ -195,20 +340,28 @@ internal fun SiteSettingsRoute(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        // 删除操作收进编辑弹窗，避免紧贴广告拦截开关引发误触
                         Switch(
                             checked = site.adBlockEnabled,
                             onCheckedChange = { viewModel.update(site.copy(adBlockEnabled = it)) },
                         )
-                        IconButton(onClick = { viewModel.delete(site.host) }) {
-                            Icon(
-                                Icons.Rounded.Delete,
-                                contentDescription = stringResource(R.string.settings_delete),
-                            )
-                        }
                     }
                 }
             }
         }
+    }
+
+    if (showAddDialog) {
+        AddSiteDialog(
+            onConfirm = { host ->
+                val fresh = SiteSetting(host = host)
+                viewModel.update(fresh)
+                showAddDialog = false
+                editingSite = fresh
+            },
+            onDismiss = { showAddDialog = false },
+        )
     }
 
     editingSite?.let { site ->
@@ -219,9 +372,49 @@ internal fun SiteSettingsRoute(
                 viewModel.update(updated)
                 editingSite = null
             },
+            onDelete = {
+                viewModel.delete(site.host)
+                editingSite = null
+            },
             onDismiss = { editingSite = null },
         )
     }
+}
+
+@Composable
+private fun AddSiteDialog(
+    onConfirm: (host: String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var input by remember { mutableStateOf("") }
+    val normalizedHost = UrlResolver.extractHost(input.trim()).trim().lowercase()
+        .takeIf { it.isNotBlank() && it.contains('.') && !it.contains(' ') }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.settings_site_add)) },
+        text = {
+            OutlinedTextField(
+                value = input,
+                onValueChange = { input = it },
+                label = { Text(stringResource(R.string.settings_site_host_hint)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = {
+            TextButton(
+                enabled = normalizedHost != null,
+                onClick = { normalizedHost?.let(onConfirm) },
+            ) {
+                Text(stringResource(R.string.settings_save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.settings_cancel))
+            }
+        },
+    )
 }
 
 @Composable
@@ -229,6 +422,7 @@ private fun SiteSettingEditDialog(
     site: SiteSetting,
     profiles: List<LocationProfile>,
     onSave: (SiteSetting) -> Unit,
+    onDelete: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     var adBlock by remember(site) { mutableStateOf(site.adBlockEnabled) }
@@ -345,6 +539,20 @@ private fun SiteSettingEditDialog(
                             }
                         }
                     }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                TextButton(onClick = onDelete) {
+                    Icon(
+                        imageVector = Icons.Rounded.Delete,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.settings_delete),
+                        color = MaterialTheme.colorScheme.error,
+                    )
                 }
             }
         },

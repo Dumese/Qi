@@ -18,7 +18,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -30,16 +32,19 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddToHomeScreen
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.FindInPage
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
@@ -52,6 +57,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -67,6 +73,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dumese.qi.core.browser.TabState
+import com.dumese.qi.core.common.url.UrlResolver
+import com.dumese.qi.core.designsystem.theme.QiStatusAmber
+import com.dumese.qi.core.designsystem.theme.QiStatusGreen
 import com.dumese.qi.core.model.ProxyMode
 import com.dumese.qi.core.model.ProxyRuntimeState
 import com.dumese.qi.core.model.WebDarkMode
@@ -78,6 +87,7 @@ private val ChromeEmphasizedDecelerate = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.
 @Composable
 internal fun ChromeMoreMenuOverlay(
     expanded: Boolean,
+    bottomToolbar: Boolean,
     tab: TabState,
     isBookmarked: Boolean,
     isSiteAdBlockEnabled: Boolean = true,
@@ -93,6 +103,9 @@ internal fun ChromeMoreMenuOverlay(
     onNewIncognitoTab: () -> Unit,
     onHistory: () -> Unit,
     onBookmarks: () -> Unit,
+    onFindInPage: () -> Unit,
+    onAddToHomeScreen: () -> Unit,
+    onPrintPage: () -> Unit,
     onShare: () -> Unit,
     onToggleSiteAdBlock: () -> Unit = {},
     onToggleProxy: () -> Unit = {},
@@ -135,7 +148,8 @@ internal fun ChromeMoreMenuOverlay(
     ) { if (it) 1f else if (isEntering) 0.22f else 0.48f }
 
     val density = LocalDensity.current
-    val slideOffsetPx = with(density) { (if (isEntering) -8.dp else -14.dp).toPx() }
+    val slideSign = if (bottomToolbar) 1f else -1f
+    val slideOffsetPx = with(density) { (if (isEntering) 8.dp else 14.dp).toPx() } * slideSign
     val containerOffsetYState = transition.animateFloat(
         transitionSpec = {
             if (targetState) tween(durationMillis = 240, easing = ChromeEmphasizedDecelerate)
@@ -162,11 +176,19 @@ internal fun ChromeMoreMenuOverlay(
                 onClick = onDismiss,
             ),
     ) {
-        Surface(
-            modifier = Modifier
+        val anchorModifier = if (bottomToolbar) {
+            Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(bottom = 6.dp, end = 6.dp)
+        } else {
+            Modifier
                 .align(Alignment.TopEnd)
                 .statusBarsPadding()
                 .padding(top = 6.dp, end = 6.dp)
+        }
+        Surface(
+            modifier = anchorModifier
                 .width(284.dp)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -174,7 +196,7 @@ internal fun ChromeMoreMenuOverlay(
                     onClick = {},
                 )
                 .graphicsLayer {
-                    transformOrigin = TransformOrigin(0.95f, 0.04f)
+                    transformOrigin = TransformOrigin(0.95f, if (bottomToolbar) 0.96f else 0.04f)
                     alpha = containerAlphaState.value
                     scaleX = scaleXState.value
                     scaleY = scaleYState.value
@@ -192,7 +214,7 @@ internal fun ChromeMoreMenuOverlay(
             ) {
                 var rowIndex = 0
 
-                // Chrome 145 always shows the 5-icon top quick action row (Forward/Star muted on NTP)
+                // 顶部 5 图标快捷栏已包含「下载」，下方列表不再重复渲染「下载」项
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -262,6 +284,7 @@ internal fun ChromeMoreMenuOverlay(
                     index = rowIndex++,
                     progressProvider = itemProgressProvider,
                     isEntering = isEntering,
+                    slideSign = slideSign,
                     icon = Icons.Rounded.Add,
                     label = stringResource(R.string.browser_new_tab),
                     onClick = {
@@ -273,6 +296,7 @@ internal fun ChromeMoreMenuOverlay(
                     index = rowIndex++,
                     progressProvider = itemProgressProvider,
                     isEntering = isEntering,
+                    slideSign = slideSign,
                     icon = Icons.Rounded.VisibilityOff,
                     label = stringResource(R.string.browser_new_incognito_tab),
                     onClick = {
@@ -290,6 +314,7 @@ internal fun ChromeMoreMenuOverlay(
                     index = rowIndex++,
                     progressProvider = itemProgressProvider,
                     isEntering = isEntering,
+                    slideSign = slideSign,
                     icon = Icons.Rounded.History,
                     label = stringResource(R.string.browser_history),
                     onClick = {
@@ -301,6 +326,7 @@ internal fun ChromeMoreMenuOverlay(
                     index = rowIndex++,
                     progressProvider = itemProgressProvider,
                     isEntering = isEntering,
+                    slideSign = slideSign,
                     icon = Icons.Rounded.Bookmark,
                     label = stringResource(R.string.browser_bookmarks),
                     onClick = {
@@ -308,27 +334,57 @@ internal fun ChromeMoreMenuOverlay(
                         onBookmarks()
                     },
                 )
-                ChromeMenuItemRow(
-                    index = rowIndex++,
-                    progressProvider = itemProgressProvider,
-                    isEntering = isEntering,
-                    icon = Icons.Rounded.Download,
-                    label = stringResource(R.string.browser_downloads),
-                    onClick = {
-                        onDismiss()
-                        onDownloads()
-                    },
-                )
+                if (!tab.isNewTab && !tab.isCrashed) {
+                    ChromeMenuItemRow(
+                        index = rowIndex++,
+                        progressProvider = itemProgressProvider,
+                        isEntering = isEntering,
+                        slideSign = slideSign,
+                        icon = Icons.Rounded.FindInPage,
+                        label = stringResource(R.string.browser_find_in_page),
+                        onClick = {
+                            onDismiss()
+                            onFindInPage()
+                        },
+                    )
+                }
                 if (!tab.isNewTab) {
                     ChromeMenuItemRow(
                         index = rowIndex++,
                         progressProvider = itemProgressProvider,
                         isEntering = isEntering,
+                        slideSign = slideSign,
                         icon = Icons.Rounded.Share,
                         label = stringResource(R.string.browser_share),
                         onClick = {
                             onDismiss()
                             onShare()
+                        },
+                    )
+                }
+                if (!tab.isNewTab && !tab.isCrashed && UrlResolver.isHttpOrHttpsUrl(tab.url)) {
+                    ChromeMenuItemRow(
+                        index = rowIndex++,
+                        progressProvider = itemProgressProvider,
+                        isEntering = isEntering,
+                        slideSign = slideSign,
+                        icon = Icons.Rounded.AddToHomeScreen,
+                        label = stringResource(R.string.browser_add_to_home),
+                        onClick = {
+                            onDismiss()
+                            onAddToHomeScreen()
+                        },
+                    )
+                    ChromeMenuItemRow(
+                        index = rowIndex++,
+                        progressProvider = itemProgressProvider,
+                        isEntering = isEntering,
+                        slideSign = slideSign,
+                        icon = Icons.Rounded.Print,
+                        label = stringResource(R.string.browser_print_pdf),
+                        onClick = {
+                            onDismiss()
+                            onPrintPage()
                         },
                     )
                 }
@@ -343,13 +399,18 @@ internal fun ChromeMoreMenuOverlay(
                         index = rowIndex++,
                         progressProvider = itemProgressProvider,
                         isEntering = isEntering,
+                        slideSign = slideSign,
                         icon = Icons.Rounded.Shield,
                         iconTint = if (isSiteAdBlockEnabled) {
                             MaterialTheme.colorScheme.primary
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
-                        label = pluralStringResource(R.plurals.browser_blocked_count_short, tab.blockedCount, tab.blockedCount),
+                        label = pluralStringResource(
+                            R.plurals.browser_blocked_count_short,
+                            tab.blockedCount,
+                            tab.blockedCount,
+                        ),
                         trailing = {
                             Text(
                                 text = stringResource(
@@ -367,8 +428,8 @@ internal fun ChromeMoreMenuOverlay(
                 val isProxyRunning = proxyStatus.runtimeState == ProxyRuntimeState.Running
                 val isProxyStarting = proxyStatus.runtimeState == ProxyRuntimeState.Starting
                 val dotColor = when (proxyStatus.runtimeState) {
-                    ProxyRuntimeState.Running -> Color(0xFF2E7D32)
-                    ProxyRuntimeState.Starting -> Color(0xFFEF6C00)
+                    ProxyRuntimeState.Running -> QiStatusGreen
+                    ProxyRuntimeState.Starting -> QiStatusAmber
                     ProxyRuntimeState.Error -> MaterialTheme.colorScheme.error
                     ProxyRuntimeState.Stopped -> MaterialTheme.colorScheme.outline
                 }
@@ -377,23 +438,38 @@ internal fun ChromeMoreMenuOverlay(
                     ProxyMode.Global -> stringResource(R.string.browser_proxy_mode_global)
                     ProxyMode.Direct -> stringResource(R.string.browser_proxy_mode_direct)
                 }
+                val proxySubtitle = when (proxyStatus.runtimeState) {
+                    ProxyRuntimeState.Running -> proxyStatus.selectedNodeName ?: proxyModeLabel
+                    ProxyRuntimeState.Starting -> stringResource(R.string.browser_proxy_starting)
+                    ProxyRuntimeState.Error -> stringResource(R.string.browser_proxy_error)
+                    ProxyRuntimeState.Stopped -> stringResource(R.string.browser_proxy_stopped, proxyModeLabel)
+                }
                 ChromeMenuItemRow(
                     index = rowIndex++,
                     progressProvider = itemProgressProvider,
                     isEntering = isEntering,
+                    slideSign = slideSign,
                     leading = {
                         Box(modifier = Modifier.size(22.dp), contentAlignment = Alignment.Center) {
                             Box(modifier = Modifier.size(10.dp).background(dotColor, CircleShape))
                         }
                     },
                     label = stringResource(R.string.browser_proxy),
-                    subtitle = proxyStatus.selectedNodeName ?: proxyModeLabel,
+                    subtitle = proxySubtitle,
                     trailing = {
-                        Switch(
-                            checked = isProxyRunning || isProxyStarting,
-                            enabled = !isProxyStarting,
-                            onCheckedChange = { onToggleProxy() },
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            VerticalDivider(
+                                modifier = Modifier
+                                    .height(24.dp)
+                                    .padding(end = 10.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
+                            )
+                            Switch(
+                                checked = isProxyRunning || isProxyStarting,
+                                enabled = !isProxyStarting,
+                                onCheckedChange = { onToggleProxy() },
+                            )
+                        }
                     },
                     onClick = {
                         onDismiss()
@@ -404,6 +480,7 @@ internal fun ChromeMoreMenuOverlay(
                     index = rowIndex++,
                     progressProvider = itemProgressProvider,
                     isEntering = isEntering,
+                    slideSign = slideSign,
                     icon = Icons.Rounded.LocationOn,
                     label = stringResource(R.string.browser_location),
                     onClick = {
@@ -416,6 +493,7 @@ internal fun ChromeMoreMenuOverlay(
                         index = rowIndex++,
                         progressProvider = itemProgressProvider,
                         isEntering = isEntering,
+                        slideSign = slideSign,
                         icon = Icons.Rounded.DesktopWindows,
                         label = stringResource(R.string.browser_desktop_mode),
                         trailing = {
@@ -439,6 +517,7 @@ internal fun ChromeMoreMenuOverlay(
                     index = rowIndex++,
                     progressProvider = itemProgressProvider,
                     isEntering = isEntering,
+                    slideSign = slideSign,
                     icon = Icons.Rounded.DarkMode,
                     label = stringResource(R.string.browser_web_dark_short, webDarkLabel),
                     onClick = onCycleWebDarkMode,
@@ -453,6 +532,7 @@ internal fun ChromeMoreMenuOverlay(
                     index = rowIndex++,
                     progressProvider = itemProgressProvider,
                     isEntering = isEntering,
+                    slideSign = slideSign,
                     icon = Icons.Rounded.Settings,
                     label = stringResource(R.string.browser_settings),
                     onClick = {
@@ -464,6 +544,7 @@ internal fun ChromeMoreMenuOverlay(
                     index = rowIndex,
                     progressProvider = itemProgressProvider,
                     isEntering = isEntering,
+                    slideSign = slideSign,
                     icon = Icons.Rounded.PowerSettingsNew,
                     label = stringResource(R.string.browser_exit),
                     onClick = {
@@ -481,6 +562,7 @@ private fun ChromeMenuItemRow(
     index: Int,
     progressProvider: () -> Float,
     isEntering: Boolean,
+    slideSign: Float,
     label: String,
     subtitle: String? = null,
     icon: ImageVector? = null,
@@ -490,7 +572,7 @@ private fun ChromeMenuItemRow(
     onClick: () -> Unit,
 ) {
     val density = LocalDensity.current
-    val slidePx = with(density) { (-14.dp).toPx() }
+    val slidePx = with(density) { 14.dp.toPx() } * slideSign
     val start = (index * 0.042f).coerceAtMost(0.46f)
 
     Row(
@@ -554,7 +636,6 @@ private fun MenuQuickIconButton(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
 ) {
-    // Chrome 145 顶部 5 图标快捷栏带柔和圆形底圈
     Box(
         modifier = Modifier
             .size(42.dp)

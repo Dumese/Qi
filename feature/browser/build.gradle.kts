@@ -14,6 +14,7 @@ dependencies {
     implementation(projects.core.sniffer)
     implementation(projects.core.adblock)
     implementation(projects.core.proxy)
+    implementation(projects.core.network)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.ktx)
     testImplementation(libs.junit)

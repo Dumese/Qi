@@ -142,10 +142,11 @@ class HttpDownloader @Inject constructor(
         onProgress(initialDownloaded, totalBytes, 0L)
 
         var restartRequired = false
-        val pfd = mediaStoreSink.openWritePfd(uri)
-        ParcelFileDescriptor.AutoCloseOutputStream(pfd).use { output ->
-            val fileChannel = output.channel
-            try {
+        var failedError: Throwable? = null
+        try {
+            val pfd = mediaStoreSink.openWritePfd(uri)
+            ParcelFileDescriptor.AutoCloseOutputStream(pfd).use { output ->
+                val fileChannel = output.channel
                 if (resuming) {
                     if (fileChannel.size() > totalBytes) {
                         fileChannel.truncate(totalBytes)
@@ -188,25 +189,38 @@ class HttpDownloader @Inject constructor(
                     )
                 }
                 fileChannel.force(false)
-            } catch (ce: CancellationException) {
-                persistDownloaded(taskId, totalDownloaded.get())
-                throw ce
-            } catch (rce: ResourceChangedException) {
-                persistDownloaded(taskId, totalDownloaded.get())
-                restartRequired = true
-            } catch (t: Throwable) {
-                persistDownloaded(taskId, totalDownloaded.get())
-                throw t
             }
+        } catch (ce: CancellationException) {
+            persistDownloaded(taskId, totalDownloaded.get())
+            throw ce
+        } catch (rce: ResourceChangedException) {
+            persistDownloaded(taskId, totalDownloaded.get())
+            restartRequired = true
+        } catch (t: Throwable) {
+            failedError = t
+        }
+
+        if (failedError != null) {
+            val currentDownloaded = totalDownloaded.get()
+            if (!entity.supportsRange || currentDownloaded == 0L) {
+                cleanupPendingFile(entity, uri)
+            } else {
+                persistDownloaded(taskId, currentDownloaded)
+            }
+            throw failedError
         }
 
         if (restartRequired) {
+            downloadDao.deleteChunks(taskId)
             if (!allowRestart) {
+                cleanupPendingFile(entity, uri)
                 throw ResourceChangedException("Remote resource changed during download")
             }
-            downloadDao.deleteChunks(taskId)
+            // 重试前先删除旧 pending 文件，避免递归 probe 失败时遗留孤儿文件。
+            mediaStoreSink.deleteFile(uri)
             downloadDao.updateTask(
                 entity.copy(
+                    destUri = null,
                     downloadedBytes = 0L,
                     totalBytes = 0L,
                     supportsRange = false,
@@ -222,6 +236,9 @@ class HttpDownloader @Inject constructor(
 
         val finalBytes = totalDownloaded.get()
         if (totalBytes > 0L && finalBytes != totalBytes) {
+            if (!entity.supportsRange || finalBytes == 0L) {
+                cleanupPendingFile(entity, uri)
+            }
             throw IOException("Download incomplete: received $finalBytes of $totalBytes bytes")
         }
         mediaStoreSink.markCompleted(uri)
@@ -521,6 +538,16 @@ class HttpDownloader @Inject constructor(
 
     private suspend fun persistDownloaded(taskId: Long, downloaded: Long) {
         downloadDao.updateDownloadedBytes(taskId, downloaded)
+    }
+
+    private suspend fun cleanupPendingFile(entity: DownloadTaskEntity, uri: Uri) {
+        mediaStoreSink.deleteFile(uri)
+        downloadDao.updateTask(
+            entity.copy(
+                destUri = null,
+                downloadedBytes = 0L,
+            ),
+        )
     }
 
     private fun applyHeaders(builder: Request.Builder, headers: Map<String, String>) {

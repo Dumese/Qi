@@ -7,6 +7,7 @@ import android.net.http.SslError
 import android.os.Build
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -219,6 +220,8 @@ class QiWebViewClient(
                 securityState = securityStateFor(safeUrl),
                 sslErrorUrl = null,
                 sslErrorMessage = null,
+                loadErrorUrl = null,
+                loadErrorMessage = null,
                 isCrashed = false,
                 blockedCount = 0,
             )
@@ -248,6 +251,26 @@ class QiWebViewClient(
                 url = url ?: state.url,
                 canGoBack = view.canGoBack(),
                 canGoForward = view.canGoForward(),
+            )
+        }
+    }
+
+    override fun onReceivedError(
+        view: WebView,
+        request: WebResourceRequest,
+        error: WebResourceError,
+    ) {
+        if (!request.isForMainFrame) return
+        val failingUrl = request.url?.toString().orEmpty()
+        if (failingUrl.isBlank() || failingUrl.startsWith("chrome-error://", ignoreCase = true)) return
+        val description = error.description?.toString().orEmpty()
+        if (description.contains("ERR_ABORTED", ignoreCase = true)) return
+        onStateUpdate(view) { state ->
+            state.copy(
+                isLoading = false,
+                progress = 0,
+                loadErrorUrl = failingUrl,
+                loadErrorMessage = description,
             )
         }
     }

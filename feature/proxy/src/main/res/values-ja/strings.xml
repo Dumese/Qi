@@ -35,4 +35,7 @@
     <string name="proxy_test_node">遅延を計測</string>
     <string name="proxy_auto_select_on">自動選択中</string>
     <string name="proxy_subscription_refresh_failed">購読を更新できませんでした。既存のノードは保持されています。</string>
+    <string name="proxy_subscription_refresh_failed_reason">購読の更新に失敗しました（%1$s）。既存のノードは保持されています。</string>
+    <string name="proxy_allow_pin_sha256_title">pinSHA256 の証明書検証をスキップ</string>
+    <string name="proxy_allow_pin_sha256_desc">pinSHA256 付き Hysteria2 ノード互換のため TLS 検証を無効化します（中間者攻撃のリスクあり）。既定ではオフです。</string>
 </resources>

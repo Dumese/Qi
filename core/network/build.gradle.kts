@@ -12,4 +12,5 @@ dependencies {
     implementation(projects.core.model)
     implementation(projects.core.proxy)
     api(libs.okhttp)
+    testImplementation(libs.junit)
 }

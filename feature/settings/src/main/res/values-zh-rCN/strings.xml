@@ -106,4 +106,14 @@
     <string name="settings_filter_update_failed">更新失败：%1$s</string>
     <string name="settings_filter_delete_title">删除订阅？</string>
     <string name="settings_filter_delete_message">确定删除过滤规则订阅“%1$s”吗？</string>
+    <string name="settings_bottom_toolbar">地址栏置于底部</string>
+    <string name="settings_bottom_toolbar_desc">大屏单手操作更顺手</string>
+    <string name="settings_site_add">添加站点</string>
+    <string name="settings_site_host_hint">域名（如 example.com）</string>
+    <string name="settings_site_search_hint">搜索站点</string>
+    <string name="settings_site_no_results">无匹配站点</string>
+    <string name="settings_text_zoom">网页文字缩放</string>
+    <string name="settings_text_zoom_value">%1$d%%</string>
+    <string name="settings_text_zoom_preview">网页文字大小预览示例</string>
+    <string name="settings_text_zoom_reset">恢复默认 100%</string>
 </resources>

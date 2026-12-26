@@ -20,10 +20,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -32,6 +34,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import com.dumese.qi.core.common.crash.CrashLogger
 import com.dumese.qi.core.model.BackupPayload
 import com.dumese.qi.core.model.ClearDataType
@@ -45,6 +49,7 @@ internal fun SearchEnginePickerDialog(
     searchEngines: List<SearchEngine>,
     currentId: Long,
     onSelect: (Long) -> Unit,
+    onAddCustom: () -> Unit,
     onDeleteCustom: (Long) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -81,6 +86,11 @@ internal fun SearchEnginePickerDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.settings_cancel)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onAddCustom) {
+                Text(stringResource(R.string.settings_custom_engine_add))
+            }
         },
     )
 }
@@ -344,6 +354,51 @@ internal fun ImportBackupSummaryDialog(
         },
         confirmButton = {
             TextButton(onClick = { onConfirm(replaceExisting) }) { Text(stringResource(R.string.settings_ok)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.settings_cancel)) }
+        },
+    )
+}
+
+@Composable
+internal fun TextZoomDialog(
+    initialZoom: Int,
+    onConfirm: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var zoom by remember { mutableIntStateOf(initialZoom.coerceIn(50, 200)) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.settings_text_zoom)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = stringResource(R.string.settings_text_zoom_value, zoom),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Slider(
+                    value = zoom.toFloat(),
+                    onValueChange = { raw -> zoom = (raw / 10f).roundToInt() * 10 },
+                    valueRange = 50f..200f,
+                    steps = 14,
+                )
+                Text(
+                    text = stringResource(R.string.settings_text_zoom_preview),
+                    fontSize = (14f * zoom / 100f).sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                TextButton(
+                    onClick = { zoom = 100 },
+                    enabled = zoom != 100,
+                ) {
+                    Text(stringResource(R.string.settings_text_zoom_reset))
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(zoom) }) { Text(stringResource(R.string.settings_ok)) }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.settings_cancel)) }

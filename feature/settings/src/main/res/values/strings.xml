@@ -106,4 +106,14 @@
     <string name="settings_filter_update_failed">Update failed: %1$s</string>
     <string name="settings_filter_delete_title">Delete subscription?</string>
     <string name="settings_filter_delete_message">Delete filter subscription "%1$s"?</string>
+    <string name="settings_bottom_toolbar">Address bar at bottom</string>
+    <string name="settings_bottom_toolbar_desc">Easier one-handed reach on tall screens</string>
+    <string name="settings_site_add">Add site</string>
+    <string name="settings_site_host_hint">Domain (e.g. example.com)</string>
+    <string name="settings_site_search_hint">Search sites</string>
+    <string name="settings_site_no_results">No matching sites</string>
+    <string name="settings_text_zoom">Text scaling</string>
+    <string name="settings_text_zoom_value">%1$d%%</string>
+    <string name="settings_text_zoom_preview">Sample webpage text preview</string>
+    <string name="settings_text_zoom_reset">Reset to 100%</string>
 </resources>

@@ -61,6 +61,7 @@ class WebViewFactory @Inject constructor() {
                 displayZoomControls = false
                 loadWithOverviewMode = true
                 useWideViewPort = true
+                textZoom = settingsSnapshot.textZoom.coerceIn(MIN_TEXT_ZOOM, MAX_TEXT_ZOOM)
                 if (isIncognito && incognitoProfile == null) {
                     // Fallback when multi-profile is unavailable
                     cacheMode = WebSettings.LOAD_NO_CACHE
@@ -86,6 +87,13 @@ class WebViewFactory @Inject constructor() {
             this.webViewClient = webViewClient
             this.webChromeClient = webChromeClient
             setDownloadListener(onDownload)
+        }
+    }
+
+    fun applyTextZoom(webView: WebView, percent: Int) {
+        val clamped = percent.coerceIn(MIN_TEXT_ZOOM, MAX_TEXT_ZOOM)
+        if (webView.settings.textZoom != clamped) {
+            webView.settings.textZoom = clamped
         }
     }
 
@@ -178,5 +186,7 @@ class WebViewFactory @Inject constructor() {
 
     companion object {
         const val INCOGNITO_PROFILE_NAME = "incognito"
+        const val MIN_TEXT_ZOOM = 50
+        const val MAX_TEXT_ZOOM = 200
     }
 }

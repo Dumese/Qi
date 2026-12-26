@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
@@ -23,6 +24,8 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Tab
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -33,6 +36,8 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.ui.graphics.lerp
+import com.dumese.qi.core.designsystem.theme.IncognitoBackground
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -46,7 +51,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -61,6 +68,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
+import com.dumese.qi.core.browser.RecentlyClosedTab
 import com.dumese.qi.core.browser.TabManager
 import com.dumese.qi.core.browser.TabState
 import com.dumese.qi.core.common.url.UrlResolver
@@ -83,11 +91,13 @@ import javax.inject.Inject
 data object TabsNavKey : NavKey
 
 fun EntryProviderScope<NavKey>.tabsEntries(
+    bottomToolbar: Boolean = false,
     onClose: () -> Unit = {},
     onIncognitoSectionVisibleChanged: (Boolean) -> Unit = {},
 ) {
     entry<TabsNavKey> {
         TabsRoute(
+            bottomToolbar = bottomToolbar,
             onClose = onClose,
             onIncognitoSectionVisibleChanged = onIncognitoSectionVisibleChanged,
         )
@@ -111,6 +121,9 @@ data class TabsUiState(
     val incognitoItems: List<TabGridItem> = emptyList(),
     val items: List<TabGridItem> = emptyList(),
     val incognitoIsolationLimited: Boolean = false,
+    val isSearchActive: Boolean = false,
+    val searchQuery: String = "",
+    val recentlyClosedTabs: List<RecentlyClosedTab> = emptyList(),
 )
 
 @HiltViewModel
@@ -119,24 +132,46 @@ class TabsViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val showIncognito = MutableStateFlow(tabManager.activeTabState.value.isIncognito)
+    private val isSearchActive = MutableStateFlow(false)
+    private val searchQuery = MutableStateFlow("")
 
     val uiState: StateFlow<TabsUiState> = combine(
-        tabManager.tabs,
-        tabManager.activeTabId,
-        tabManager.incognitoIsolationLimited,
-        showIncognito,
-    ) { allTabs, activeId, limited, incognitoSection ->
-        val normalTabs = allTabs.filter { !it.isIncognito }.map { TabGridItem.Tab(it) }
-        val incogTabs = allTabs.filter { it.isIncognito }.map { TabGridItem.Tab(it) }
+        combine(
+            tabManager.tabs,
+            tabManager.activeTabId,
+            tabManager.incognitoIsolationLimited,
+            showIncognito,
+        ) { allTabs, activeId, limited, incognitoSection ->
+            Quad(allTabs, activeId, limited, incognitoSection)
+        },
+        combine(
+            isSearchActive,
+            searchQuery,
+            tabManager.recentlyClosedTabs,
+        ) { searchOn, query, recentlyClosed ->
+            Triple(searchOn, query, recentlyClosed)
+        },
+    ) { (allTabs, activeId, limited, incognitoSection), (searchOn, query, recentlyClosed) ->
+        val normalizedQuery = query.trim()
+        val matches: (TabState) -> Boolean = { tab ->
+            !searchOn || normalizedQuery.isEmpty() ||
+                tab.title.contains(normalizedQuery, ignoreCase = true) ||
+                tab.url.contains(normalizedQuery, ignoreCase = true)
+        }
+        val normalTabs = allTabs.filter { !it.isIncognito && matches(it) }.map { TabGridItem.Tab(it) }
+        val incogTabs = allTabs.filter { it.isIncognito && matches(it) }.map { TabGridItem.Tab(it) }
         TabsUiState(
             showIncognito = incognitoSection,
-            normalCount = normalTabs.size,
-            incognitoCount = incogTabs.size,
+            normalCount = allTabs.count { !it.isIncognito },
+            incognitoCount = allTabs.count { it.isIncognito },
             activeTabId = activeId,
             normalItems = normalTabs,
             incognitoItems = incogTabs,
             items = if (incognitoSection) incogTabs else normalTabs,
             incognitoIsolationLimited = limited,
+            isSearchActive = searchOn,
+            searchQuery = query,
+            recentlyClosedTabs = recentlyClosed,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -144,8 +179,23 @@ class TabsViewModel @Inject constructor(
         initialValue = TabsUiState(),
     )
 
+    private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+
     fun setSection(incognito: Boolean) {
         showIncognito.value = incognito
+    }
+
+    fun openSearch() {
+        isSearchActive.value = true
+    }
+
+    fun closeSearch() {
+        isSearchActive.value = false
+        searchQuery.value = ""
+    }
+
+    fun updateSearchQuery(query: String) {
+        searchQuery.value = query
     }
 
     fun selectTab(tabId: String) = tabManager.selectTab(tabId)
@@ -156,6 +206,8 @@ class TabsViewModel @Inject constructor(
 
     fun undoCloseTab(): Boolean = tabManager.undoCloseTab()
 
+    fun restoreRecentlyClosedTab(id: String): Boolean = tabManager.restoreRecentlyClosedTab(id)
+
     fun closeAllCurrentSection() = tabManager.closeAllTabs(isIncognito = showIncognito.value)
 
     fun loadThumbnail(tabId: String, isIncognito: Boolean): Bitmap? =
@@ -164,6 +216,7 @@ class TabsViewModel @Inject constructor(
 
 @Composable
 internal fun TabsRoute(
+    bottomToolbar: Boolean = false,
     onClose: () -> Unit,
     onIncognitoSectionVisibleChanged: (Boolean) -> Unit = {},
     viewModel: TabsViewModel = hiltViewModel(),
@@ -173,6 +226,7 @@ internal fun TabsRoute(
     val rootView = LocalView.current
     val density = LocalDensity.current
     val statusBarTopPx = WindowInsets.statusBars.getTop(density).toFloat()
+    val navBarBottomPx = WindowInsets.navigationBars.getBottom(density).toFloat()
     val tabTransition = LocalTabSwitcherTransition.current
     val currentIncognitoVisibilityCallback by rememberUpdatedState(onIncognitoSectionVisibleChanged)
     DisposableEffect(tabTransition) {
@@ -191,6 +245,7 @@ internal fun TabsRoute(
     val incognitoNewTabLabel = stringResource(R.string.tabs_incognito_new_tab)
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showCloseAllConfirm by remember { mutableStateOf(false) }
+    var showRecentlyClosed by remember { mutableStateOf(false) }
     var plusButtonRect by remember { mutableStateOf<Rect?>(null) }
     val closingTabProgress = remember { mutableStateMapOf<String, Animatable<Float, *>>() }
     val pagerState = rememberPagerState(
@@ -274,13 +329,22 @@ internal fun TabsRoute(
     fun launchExpandAndClose(tab: TabState, cardRectOverride: Rect? = null, thumbnail: Bitmap? = null) {
         val controller = tabTransition
         if (controller != null && rootView.width > 0 && rootView.height > 0) {
-            val toolbarBottomPx = statusBarTopPx + with(density) { 56.dp.toPx() }
-            val fullRect = Rect(
-                left = 0f,
-                top = toolbarBottomPx,
-                right = rootView.width.toFloat(),
-                bottom = rootView.height.toFloat(),
-            )
+            val toolbarPx = with(density) { 56.dp.toPx() }
+            val fullRect = if (bottomToolbar) {
+                Rect(
+                    left = 0f,
+                    top = statusBarTopPx,
+                    right = rootView.width.toFloat(),
+                    bottom = (rootView.height - navBarBottomPx - toolbarPx).coerceAtLeast(statusBarTopPx + 1f),
+                )
+            } else {
+                Rect(
+                    left = 0f,
+                    top = statusBarTopPx + toolbarPx,
+                    right = rootView.width.toFloat(),
+                    bottom = rootView.height.toFloat(),
+                )
+            }
             val fallbackIndex = uiState.items
                 .indexOfFirst { it is TabGridItem.Tab && it.state.id == tab.id }
                 .coerceAtLeast(0)
@@ -309,6 +373,7 @@ internal fun TabsRoute(
                         tab.isIncognito -> incognitoNewTabLabel
                         else -> newTabLabel
                     },
+                    url = tab.url,
                     bitmap = bitmap,
                     fullRect = fullRect,
                     cardRect = cardRect,
@@ -320,7 +385,11 @@ internal fun TabsRoute(
         }
     }
 
-    BackHandler(enabled = !showOverflowMenu) {
+    BackHandler(enabled = !showOverflowMenu && !showRecentlyClosed) {
+        if (uiState.isSearchActive) {
+            viewModel.closeSearch()
+            return@BackHandler
+        }
         val activeItem = uiState.items
             .filterIsInstance<TabGridItem.Tab>()
             .firstOrNull { it.state.id == uiState.activeTabId }
@@ -332,7 +401,19 @@ internal fun TabsRoute(
     }
 
     QiTheme(incognito = uiState.showIncognito) {
+        val normalBg = MaterialTheme.colorScheme.surface
         Scaffold(
+            modifier = Modifier.drawBehind {
+                val pagerFraction = (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 1f)
+                drawRect(
+                    lerp(
+                        start = normalBg,
+                        stop = IncognitoBackground,
+                        fraction = if (uiState.showIncognito) 1f else pagerFraction,
+                    ),
+                )
+            },
+            containerColor = Color.Transparent,
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 TabsTopBar(
@@ -354,6 +435,10 @@ internal fun TabsRoute(
                             )
                         }
                     },
+                    onOpenSearch = viewModel::openSearch,
+                    onSearchQueryChange = viewModel::updateSearchQuery,
+                    onCloseSearch = viewModel::closeSearch,
+                    onOpenRecentlyClosed = { showRecentlyClosed = true },
                     onRequestCloseAll = { showCloseAllConfirm = true },
                 )
             },
@@ -369,16 +454,18 @@ internal fun TabsRoute(
                 val pageItems = if (isIncognitoPage) uiState.incognitoItems else uiState.normalItems
                 if (pageItems.isEmpty()) {
                     QiEmptyState(
-                        title = if (isIncognitoPage) {
-                            stringResource(R.string.tabs_no_incognito)
-                        } else {
-                            stringResource(R.string.tabs_empty)
+                        title = when {
+                            uiState.isSearchActive && uiState.searchQuery.isNotBlank() ->
+                                stringResource(R.string.tabs_search_no_results)
+                            isIncognitoPage -> stringResource(R.string.tabs_no_incognito)
+                            else -> stringResource(R.string.tabs_empty)
                         },
-                        description = if (isIncognitoPage) {
+                        description = if (isIncognitoPage && !uiState.isSearchActive) {
                             stringResource(R.string.tabs_incognito_hint)
                         } else {
                             null
                         },
+                        icon = if (isIncognitoPage) Icons.Rounded.VisibilityOff else Icons.Rounded.Tab,
                     )
                 } else {
                     LazyVerticalGrid(
@@ -484,6 +571,19 @@ internal fun TabsRoute(
                     viewModel.closeAllCurrentSection()
                 },
                 onDismiss = { showCloseAllConfirm = false },
+            )
+        }
+
+        if (showRecentlyClosed) {
+            RecentlyClosedTabsDialog(
+                items = uiState.recentlyClosedTabs,
+                onRestore = { id ->
+                    showRecentlyClosed = false
+                    if (viewModel.restoreRecentlyClosedTab(id)) {
+                        onClose()
+                    }
+                },
+                onDismiss = { showRecentlyClosed = false },
             )
         }
     }

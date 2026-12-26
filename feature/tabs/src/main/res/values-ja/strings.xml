@@ -17,4 +17,11 @@
     <string name="tabs_close_all_normal_message">%1$d 件のタブをすべて閉じますか？</string>
     <string name="tabs_close_all_incognito_message">%1$d 件のシークレットタブを閉じてデータを消去しますか？</string>
     <string name="tabs_cancel">キャンセル</string>
+    <string name="tabs_search">タブを検索</string>
+    <string name="tabs_search_hint">開いているタブを検索</string>
+    <string name="tabs_search_close">検索を閉じる</string>
+    <string name="tabs_search_no_results">一致するタブがありません</string>
+    <string name="tabs_recently_closed">最近閉じたタブ</string>
+    <string name="tabs_recently_closed_count">最近閉じたタブ（%1$d）</string>
+    <string name="tabs_recently_closed_empty">最近閉じたタブはありません</string>
 </resources>

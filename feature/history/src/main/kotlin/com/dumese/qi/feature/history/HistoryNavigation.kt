@@ -35,11 +35,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -95,6 +98,7 @@ import com.dumese.qi.core.model.HistoryEntry
 import com.dumese.qi.core.ui.component.ChromePopupMenu
 import com.dumese.qi.core.ui.component.ChromePopupMenuItem
 import com.dumese.qi.core.ui.component.QiEmptyState
+import com.dumese.qi.core.ui.component.SiteFavicon
 import com.dumese.qi.core.ui.component.chromeCardPosition
 import com.dumese.qi.core.ui.component.chromeCardShape
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -208,6 +212,13 @@ class HistoryViewModel @Inject constructor(
         }
     }
 
+    fun deleteEntries(ids: Set<Long>) {
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            ids.forEach { id -> historyRepository.deleteById(id) }
+        }
+    }
+
     fun restoreEntry(entry: HistoryEntry) {
         viewModelScope.launch {
             historyRepository.restore(entry)
@@ -263,14 +274,20 @@ internal fun HistoryRoute(
     val timeFormat = remember { DateFormat.getTimeInstance(DateFormat.SHORT, Locale.getDefault()) }
 
     var showClearDialog by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var showBatchDeleteConfirm by remember { mutableStateOf(false) }
+    val inSelectionMode = selectedIds.isNotEmpty()
 
     val deletedText = stringResource(R.string.history_deleted)
     val clearedText = stringResource(R.string.history_cleared)
     val undoText = stringResource(R.string.history_undo)
     val copiedText = stringResource(R.string.history_copied)
 
-    BackHandler(enabled = uiState.isSearching) {
-        viewModel.closeSearch()
+    BackHandler(enabled = inSelectionMode || uiState.isSearching) {
+        when {
+            inSelectionMode -> selectedIds = emptySet()
+            uiState.isSearching -> viewModel.closeSearch()
+        }
     }
 
     LaunchedEffect(uiState.isSearching) {
@@ -305,77 +322,111 @@ internal fun HistoryRoute(
                     scrolledContainerColor = pageBackground,
                 ),
                 title = {
-                    AnimatedContent(
-                        targetState = uiState.isSearching,
-                        transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
-                        label = "history_search_title",
-                    ) { searching ->
-                        if (searching) {
-                            TextField(
-                                value = uiState.searchQuery,
-                                onValueChange = viewModel::updateSearchQuery,
-                                placeholder = { Text(stringResource(R.string.history_search_hint)) },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                keyboardActions = KeyboardActions(onSearch = { keyboardController?.hide() }),
-                                colors = TextFieldDefaults.colors(
-                                    focusedContainerColor = Color.Transparent,
-                                    unfocusedContainerColor = Color.Transparent,
-                                    focusedIndicatorColor = Color.Transparent,
-                                    unfocusedIndicatorColor = Color.Transparent,
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .focusRequester(searchFocusRequester),
-                            )
-                        } else {
-                            Text(stringResource(R.string.history_title))
+                    if (inSelectionMode) {
+                        Text(
+                            text = stringResource(R.string.history_selected_count, selectedIds.size),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    } else {
+                        AnimatedContent(
+                            targetState = uiState.isSearching,
+                            transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
+                            label = "history_search_title",
+                        ) { searching ->
+                            if (searching) {
+                                TextField(
+                                    value = uiState.searchQuery,
+                                    onValueChange = viewModel::updateSearchQuery,
+                                    placeholder = { Text(stringResource(R.string.history_search_hint)) },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                    keyboardActions = KeyboardActions(onSearch = { keyboardController?.hide() }),
+                                    colors = TextFieldDefaults.colors(
+                                        focusedContainerColor = Color.Transparent,
+                                        unfocusedContainerColor = Color.Transparent,
+                                        focusedIndicatorColor = Color.Transparent,
+                                        unfocusedIndicatorColor = Color.Transparent,
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .focusRequester(searchFocusRequester),
+                                )
+                            } else {
+                                Text(stringResource(R.string.history_title))
+                            }
                         }
                     }
                 },
                 navigationIcon = {
                     IconButton(
                         onClick = {
-                            if (uiState.isSearching) viewModel.closeSearch() else onBack()
+                            when {
+                                inSelectionMode -> selectedIds = emptySet()
+                                uiState.isSearching -> viewModel.closeSearch()
+                                else -> onBack()
+                            }
                         },
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            imageVector = if (inSelectionMode) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = stringResource(R.string.history_back),
                         )
                     }
                 },
                 actions = {
-                    if (uiState.isSearching) {
-                        IconButton(
-                            onClick = {
-                                if (uiState.searchQuery.isNotEmpty()) {
-                                    viewModel.updateSearchQuery("")
-                                } else {
-                                    viewModel.closeSearch()
-                                }
-                            },
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.history_close_search),
-                            )
+                    when {
+                        inSelectionMode -> {
+                            IconButton(
+                                onClick = {
+                                    val allIds = uiState.groups.flatMap { g -> g.entries.map { it.id } }.toSet()
+                                    selectedIds = if (selectedIds.size == allIds.size) emptySet() else allIds
+                                },
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SelectAll,
+                                    contentDescription = stringResource(R.string.history_select_all),
+                                )
+                            }
+                            IconButton(onClick = { showBatchDeleteConfirm = true }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Delete,
+                                    contentDescription = stringResource(R.string.history_delete_item),
+                                )
+                            }
                         }
-                    } else {
-                        IconButton(onClick = viewModel::startSearch) {
-                            Icon(
-                                imageVector = Icons.Rounded.Search,
-                                contentDescription = stringResource(R.string.history_search),
-                            )
+                        uiState.isSearching -> {
+                            IconButton(
+                                onClick = {
+                                    if (uiState.searchQuery.isNotEmpty()) {
+                                        viewModel.updateSearchQuery("")
+                                    } else {
+                                        viewModel.closeSearch()
+                                    }
+                                },
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = stringResource(R.string.history_close_search),
+                                )
+                            }
                         }
-                        IconButton(
-                            onClick = { showClearDialog = true },
-                            enabled = uiState.groups.isNotEmpty(),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.DeleteOutline,
-                                contentDescription = stringResource(R.string.history_clear),
-                            )
+                        else -> {
+                            IconButton(onClick = viewModel::startSearch) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = stringResource(R.string.history_search),
+                                )
+                            }
+                            IconButton(
+                                onClick = { showClearDialog = true },
+                                enabled = uiState.groups.isNotEmpty(),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = stringResource(R.string.history_clear),
+                                )
+                            }
                         }
                     }
                 },
@@ -389,6 +440,7 @@ internal fun HistoryRoute(
                 } else {
                     stringResource(R.string.history_empty)
                 },
+                icon = if (uiState.isSearching) Icons.Rounded.Search else Icons.Rounded.History,
                 modifier = Modifier
                     .padding(innerPadding)
                     .imePadding(),
@@ -421,6 +473,7 @@ internal fun HistoryRoute(
                     }
                     itemsIndexed(items = group.entries, key = { _, e -> e.id }) { idx, entry ->
                         var showMenu by remember { mutableStateOf(false) }
+                        val isSelected = entry.id in selectedIds
                         val shape = chromeCardShape(chromeCardPosition(idx, group.entries.size))
                         val dismissState = rememberSwipeToDismissBoxState()
                         LaunchedEffect(dismissState.currentValue) {
@@ -431,6 +484,7 @@ internal fun HistoryRoute(
                         SwipeToDismissBox(
                             state = dismissState,
                             enableDismissFromStartToEnd = false,
+                            enableDismissFromEndToStart = !inSelectionMode,
                             backgroundContent = {
                                 val isSwiping = dismissState.targetValue == SwipeToDismissBoxValue.EndToStart
                                 val iconScale by animateFloatAsState(
@@ -463,11 +517,27 @@ internal fun HistoryRoute(
                                         .fillMaxWidth()
                                         .clip(shape)
                                         .combinedClickable(
-                                            onClick = { onOpenUrl(entry.url) },
-                                            onLongClick = { showMenu = true },
+                                            onClick = {
+                                                if (inSelectionMode) {
+                                                    selectedIds = if (isSelected) selectedIds - entry.id else selectedIds + entry.id
+                                                } else {
+                                                    onOpenUrl(entry.url)
+                                                }
+                                            },
+                                            onLongClick = {
+                                                if (inSelectionMode) {
+                                                    selectedIds = if (isSelected) selectedIds - entry.id else selectedIds + entry.id
+                                                } else {
+                                                    showMenu = true
+                                                }
+                                            },
                                         ),
                                     shape = shape,
-                                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.secondaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerLowest
+                                    },
                                 ) {
                                     Row(
                                         modifier = Modifier
@@ -479,17 +549,35 @@ internal fun HistoryRoute(
                                             modifier = Modifier
                                                 .size(40.dp)
                                                 .background(
-                                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                    color = if (isSelected) {
+                                                        MaterialTheme.colorScheme.primary
+                                                    } else {
+                                                        MaterialTheme.colorScheme.surfaceContainerHigh
+                                                    },
                                                     shape = RoundedCornerShape(10.dp),
                                                 ),
                                             contentAlignment = Alignment.Center,
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.History,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(20.dp),
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
+                                            if (isSelected) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.CheckCircle,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(20.dp),
+                                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                                )
+                                            } else {
+                                                SiteFavicon(
+                                                    url = entry.url,
+                                                    modifier = Modifier.size(22.dp),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.History,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(20.dp),
+                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                }
+                                            }
                                         }
                                         Spacer(modifier = Modifier.width(14.dp))
                                         Column(modifier = Modifier.weight(1f)) {
@@ -520,13 +608,15 @@ internal fun HistoryRoute(
                                                 )
                                             }
                                         }
-                                        IconButton(onClick = { deleteWithUndo(entry) }) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Close,
-                                                contentDescription = stringResource(R.string.history_delete_item),
-                                                modifier = Modifier.size(18.dp),
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
+                                        if (!inSelectionMode) {
+                                            IconButton(onClick = { deleteWithUndo(entry) }) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Close,
+                                                    contentDescription = stringResource(R.string.history_delete_item),
+                                                    modifier = Modifier.size(18.dp),
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -535,6 +625,14 @@ internal fun HistoryRoute(
                                     onDismissRequest = { showMenu = false },
                                     minWidth = 200.dp,
                                 ) {
+                                    ChromePopupMenuItem(
+                                        text = stringResource(R.string.history_select),
+                                        leadingIcon = Icons.Rounded.SelectAll,
+                                        onClick = {
+                                            showMenu = false
+                                            selectedIds = selectedIds + entry.id
+                                        },
+                                    )
                                     ChromePopupMenuItem(
                                         text = stringResource(R.string.history_open_new_tab),
                                         leadingIcon = Icons.Rounded.Add,
@@ -576,6 +674,30 @@ internal fun HistoryRoute(
                 }
             }
         }
+    }
+
+    if (showBatchDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showBatchDeleteConfirm = false },
+            title = { Text(stringResource(R.string.history_delete_selected_title)) },
+            text = { Text(stringResource(R.string.history_delete_selected_message, selectedIds.size)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.deleteEntries(selectedIds)
+                        selectedIds = emptySet()
+                        showBatchDeleteConfirm = false
+                    },
+                ) {
+                    Text(stringResource(R.string.history_delete_item), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBatchDeleteConfirm = false }) {
+                    Text(stringResource(R.string.history_cancel))
+                }
+            },
+        )
     }
 
     if (showClearDialog) {

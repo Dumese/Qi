@@ -17,4 +17,11 @@
     <string name="tabs_close_all_normal_message">确定关闭全部 %1$d 个标签页吗？</string>
     <string name="tabs_close_all_incognito_message">确定关闭全部 %1$d 个无痕标签页并清除无痕数据吗？</string>
     <string name="tabs_cancel">取消</string>
+    <string name="tabs_search">搜索标签页</string>
+    <string name="tabs_search_hint">搜索已打开的标签页</string>
+    <string name="tabs_search_close">关闭搜索</string>
+    <string name="tabs_search_no_results">无匹配标签页</string>
+    <string name="tabs_recently_closed">最近关闭</string>
+    <string name="tabs_recently_closed_count">最近关闭（%1$d）</string>
+    <string name="tabs_recently_closed_empty">暂无最近关闭的标签页</string>
 </resources>

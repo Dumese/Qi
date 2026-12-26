@@ -35,4 +35,7 @@
     <string name="proxy_test_node">单独测速</string>
     <string name="proxy_auto_select_on">自动选择中</string>
     <string name="proxy_subscription_refresh_failed">订阅更新失败，已保留原有节点。</string>
+    <string name="proxy_subscription_refresh_failed_reason">订阅更新失败（%1$s），已保留原有节点。</string>
+    <string name="proxy_allow_pin_sha256_title">允许 pinSHA256 跳过证书校验</string>
+    <string name="proxy_allow_pin_sha256_desc">兼容携带 pinSHA256 的 Hysteria2 节点，开启后会跳过 TLS 证书校验（存在中间人风险），默认关闭。</string>
 </resources>

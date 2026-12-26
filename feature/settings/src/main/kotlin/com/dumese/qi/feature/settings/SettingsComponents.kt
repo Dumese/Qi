@@ -81,7 +81,7 @@ internal fun ChromeSettingCardRow(
     position: ChromeCardPosition,
     title: String,
     subtitle: String? = null,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val shape = chromeCardShape(position)
@@ -90,7 +90,7 @@ internal fun ChromeSettingCardRow(
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
             .clip(shape)
-            .clickable(onClick = onClick),
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
         shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
     ) {

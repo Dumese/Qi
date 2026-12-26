@@ -1,5 +1,6 @@
 package com.dumese.qi.core.browser
 
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Message
 import android.view.View
@@ -15,6 +16,7 @@ import android.webkit.WebViewClient
 class QiWebChromeClient(
     private val onProgressUpdate: (WebView, Int) -> Unit,
     private val onTitleUpdate: (WebView, String) -> Unit,
+    private val onIconReceived: (WebView, Bitmap) -> Unit = { _, _ -> },
     private val onNewWindowUrl: (String) -> Unit,
     private val onShowCustomViewCallback: (CustomViewState) -> Unit,
     private val onHideCustomViewCallback: () -> Unit,
@@ -29,6 +31,12 @@ class QiWebChromeClient(
 
     override fun onReceivedTitle(view: WebView, title: String?) {
         onTitleUpdate(view, title.orEmpty())
+    }
+
+    override fun onReceivedIcon(view: WebView, icon: Bitmap?) {
+        if (icon != null) {
+            onIconReceived(view, icon)
+        }
     }
 
     override fun onCreateWindow(

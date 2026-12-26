@@ -16,6 +16,7 @@ fun EntryProviderScope<NavKey>.browserEntries(
     onOpenProxy: () -> Unit = {},
     onOpenLocation: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
+    onOpenSiteSettings: () -> Unit = {},
 ) {
     entry<BrowserNavKey> {
         BrowserRoute(
@@ -27,6 +28,7 @@ fun EntryProviderScope<NavKey>.browserEntries(
             onOpenProxy = onOpenProxy,
             onOpenLocation = onOpenLocation,
             onOpenSettings = onOpenSettings,
+            onOpenSiteSettings = onOpenSiteSettings,
         )
     }
 }

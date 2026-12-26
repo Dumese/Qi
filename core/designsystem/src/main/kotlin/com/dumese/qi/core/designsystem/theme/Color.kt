@@ -38,3 +38,9 @@ val IncognitoSurface = Color(0xFF1C1B1F)
 val IncognitoSurfaceVariant = Color(0xFF2B2930)
 val IncognitoOnSurface = Color(0xFFE6E1E5)
 val IncognitoOnSurfaceVariant = Color(0xFFCAC4D0)
+
+// Browser chrome semantic colors
+val QiStatusGreen = Color(0xFF2E7D32)
+val QiStatusAmber = Color(0xFFEF6C00)
+val QiAddressBarPillLight = Color(0xFFF1F3F4)
+val QiWebBarDarkFallback = Color(0xFF1C1B1F)

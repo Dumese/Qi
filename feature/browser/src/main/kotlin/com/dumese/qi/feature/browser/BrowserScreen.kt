@@ -10,11 +10,14 @@ import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.print.PrintAttributes
+import android.print.PrintManager
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -23,16 +26,27 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -51,18 +65,26 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import com.dumese.qi.core.designsystem.theme.QiWebBarDarkFallback
 import com.dumese.qi.core.ui.motion.LocalTabSwitcherTransition
 import com.dumese.qi.core.ui.motion.TabTransitionSpec
 import com.dumese.qi.core.ui.motion.captureViewportSnapshotAsync
 import com.dumese.qi.core.ui.motion.estimateTabCardRect
-import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import androidx.core.content.ContextCompat
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -95,6 +117,7 @@ internal fun BrowserRoute(
     onOpenProxy: () -> Unit,
     onOpenLocation: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenSiteSettings: () -> Unit,
     viewModel: BrowserViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -105,6 +128,7 @@ internal fun BrowserRoute(
     val density = LocalDensity.current
     val tabTransition = LocalTabSwitcherTransition.current
     val statusBarTopPx = WindowInsets.statusBars.getTop(density).toFloat()
+    val navBarBottomPx = WindowInsets.navigationBars.getBottom(density).toFloat()
     val localView = LocalView.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -284,6 +308,9 @@ internal fun BrowserRoute(
     val bookmarkRemovedMessage = stringResource(R.string.browser_bookmark_removed)
     val returnedHomeMessage = stringResource(R.string.browser_returned_home)
     val undoLabel = stringResource(R.string.browser_undo)
+    val shortcutAddedMessage = stringResource(R.string.browser_shortcut_added)
+    val shortcutUnsupportedMessage = stringResource(R.string.browser_shortcut_unsupported)
+    val printUnavailableMessage = stringResource(R.string.browser_print_unavailable)
 
     fun copyUrl(url: String) {
         if (url.isBlank()) return
@@ -304,11 +331,63 @@ internal fun BrowserRoute(
         context.startActivity(Intent.createChooser(shareIntent, null))
     }
 
-    // System back priority: fullscreen video -> more menu -> address bar edit -> WebView back
-    BackHandler(enabled = isFullscreen || uiState.isMenuVisible || uiState.isAddressBarEditing || !uiState.tab.isNewTab) {
+    fun addToHomeScreen(url: String, title: String) {
+        if (!UrlResolver.isHttpOrHttpsUrl(url)) return
+        if (!ShortcutManagerCompat.isRequestPinShortcutSupported(context)) {
+            scope.launch { snackbarHostState.showSnackbar(shortcutUnsupportedMessage) }
+            return
+        }
+        val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
+            action = Intent.ACTION_VIEW
+            data = Uri.parse(url)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        } ?: return
+        val host = UrlResolver.extractHost(url)
+        val label = title.ifBlank { host }.take(40)
+        val favicon = viewModel.loadShortcutFavicon(url)
+        val icon = if (favicon != null) {
+            IconCompat.createWithBitmap(favicon)
+        } else {
+            IconCompat.createWithResource(context, context.applicationInfo.icon)
+        }
+        val shortcut = ShortcutInfoCompat.Builder(context, "qi_site_${url.hashCode()}")
+            .setShortLabel(label)
+            .setLongLabel(label)
+            .setIcon(icon)
+            .setIntent(launchIntent)
+            .build()
+        val requested = ShortcutManagerCompat.requestPinShortcut(context, shortcut, null)
+        scope.launch {
+            snackbarHostState.showSnackbar(
+                if (requested) shortcutAddedMessage else shortcutUnsupportedMessage,
+            )
+        }
+    }
+
+    fun printCurrentPage(activeWebView: android.webkit.WebView?, title: String) {
+        val printManager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager
+        if (activeWebView == null || printManager == null) {
+            scope.launch { snackbarHostState.showSnackbar(printUnavailableMessage) }
+            return
+        }
+        val jobName = title.ifBlank { UrlResolver.extractHost(activeWebView.url.orEmpty()) }
+            .ifBlank { "Qi" }
+        val adapter = activeWebView.createPrintDocumentAdapter(jobName)
+        printManager.print(jobName, adapter, PrintAttributes.Builder().build())
+    }
+
+    // System back priority: fullscreen video -> more menu -> find in page -> address bar edit -> WebView back
+    BackHandler(
+        enabled = isFullscreen ||
+            uiState.isMenuVisible ||
+            uiState.findState.isActive ||
+            uiState.isAddressBarEditing ||
+            !uiState.tab.isNewTab,
+    ) {
         when {
             isFullscreen -> viewModel.hideCustomView()
             uiState.isMenuVisible -> viewModel.closeMenu()
+            uiState.findState.isActive -> viewModel.closeFindInPage()
             uiState.isAddressBarEditing -> viewModel.closeAddressBar()
             else -> viewModel.goBack()
         }
@@ -331,10 +410,16 @@ internal fun BrowserRoute(
             onOpenAddressBar = viewModel::openAddressBar,
             onCloseAddressBar = viewModel::closeAddressBar,
             onQueryChanged = viewModel::updateSuggestions,
+            onDeleteHistorySuggestion = viewModel::deleteHistorySuggestion,
             onSelectSearchEngine = viewModel::selectSearchEngine,
             onSubmitInput = viewModel::submitInput,
             onCopyUrl = { copyUrl(uiState.tab.url) },
             onShareUrl = { shareUrl(uiState.tab.url, uiState.tab.title) },
+            onShortcutClick = viewModel::openUrl,
+            onShortcutNewTab = { url -> viewModel.openUrlInNewTab(url, isIncognito = false) },
+            onRemoveShortcut = viewModel::hideTopSite,
+            onAddToHomeScreen = { addToHomeScreen(uiState.tab.url, uiState.tab.title) },
+            onPrintPage = { printCurrentPage(webView, uiState.tab.title) },
             onHomeClick = {
                 val hadPage = viewModel.goHome()
                 if (hadPage) {
@@ -356,7 +441,16 @@ internal fun BrowserRoute(
             onReloadOrStopClick = {
                 if (uiState.tab.isLoading) viewModel.stopLoading() else viewModel.reload()
             },
+            onRefreshPage = { viewModel.reload() },
             onForwardClick = { viewModel.goForward() },
+            onSwitchTabByOffset = viewModel::switchTabByOffset,
+            onOpenFindInPage = viewModel::openFindInPage,
+            onFindQueryChange = viewModel::findInPage,
+            onFindPrev = { viewModel.findNext(forward = false) },
+            onFindNext = { viewModel.findNext(forward = true) },
+            onCloseFindInPage = viewModel::closeFindInPage,
+            onUpdateSitePermission = viewModel::updateCurrentSitePermission,
+            onOpenSiteSettings = onOpenSiteSettings,
             onToggleBookmark = {
                 viewModel.toggleCurrentBookmark { added ->
                     scope.launch {
@@ -374,14 +468,27 @@ internal fun BrowserRoute(
                 viewModel.captureActiveThumbnail()
                 val controller = tabTransition
                 if (controller != null && rootView.width > 0 && rootView.height > 0) {
-                    val toolbarBottomPx = statusBarTopPx + with(density) { 56.dp.toPx() }
-                    val topCropPx = toolbarBottomPx.toInt().coerceIn(0, rootView.height)
-                    val fullRect = Rect(
-                        left = 0f,
-                        top = toolbarBottomPx,
-                        right = rootView.width.toFloat(),
-                        bottom = rootView.height.toFloat(),
-                    )
+                    val toolbarPx = with(density) { 56.dp.toPx() }
+                    val topCropPx = if (uiState.bottomToolbar) {
+                        statusBarTopPx.toInt().coerceIn(0, rootView.height)
+                    } else {
+                        (statusBarTopPx + toolbarPx).toInt().coerceIn(0, rootView.height)
+                    }
+                    val fullRect = if (uiState.bottomToolbar) {
+                        Rect(
+                            left = 0f,
+                            top = statusBarTopPx,
+                            right = rootView.width.toFloat(),
+                            bottom = (rootView.height - navBarBottomPx - toolbarPx).coerceAtLeast(statusBarTopPx + 1f),
+                        )
+                    } else {
+                        Rect(
+                            left = 0f,
+                            top = statusBarTopPx + toolbarPx,
+                            right = rootView.width.toFloat(),
+                            bottom = rootView.height.toFloat(),
+                        )
+                    }
                     val cardRect = controller.cardRects[uiState.tab.id] ?: estimateTabCardRect(
                         indexInSection = viewModel.activeTabIndexInSection(),
                         screenWidthPx = rootView.width.toFloat(),
@@ -389,6 +496,7 @@ internal fun BrowserRoute(
                         density = density,
                     )
                     val tabId = uiState.tab.id
+                    val tabUrl = uiState.tab.url
                     val cachedSnapshot = if (uiState.tab.isNewTab) {
                         controller.previewSnapshots[tabId]
                     } else {
@@ -409,6 +517,7 @@ internal fun BrowserRoute(
                                 isNewTab = uiState.tab.isNewTab,
                                 displayedTabCount = uiState.displayedTabCount,
                                 title = specTitle,
+                                url = tabUrl,
                                 bitmap = cachedSnapshot,
                                 fullRect = fullRect,
                                 cardRect = cardRect,
@@ -420,7 +529,6 @@ internal fun BrowserRoute(
                             controller.updateSnapshot(tabId, fresh)
                         }
                     } else {
-                        // 首次无缓存时等待异步 PixelCopy 完成后再启动缩进，避免主线程卡顿与占位闪烁
                         val isIncognito = uiState.tab.isIncognito
                         val isNewTab = uiState.tab.isNewTab
                         val count = uiState.displayedTabCount
@@ -434,6 +542,7 @@ internal fun BrowserRoute(
                                     isNewTab = isNewTab,
                                     displayedTabCount = count,
                                     title = specTitle,
+                                    url = tabUrl,
                                     bitmap = fresh,
                                     fullRect = fullRect,
                                     cardRect = cardRect,
@@ -541,6 +650,7 @@ internal fun BrowserRoute(
         pendingLongPresses.firstOrNull()?.let { lp ->
             LongPressSheet(
                 request = lp,
+                onLoadImagePreview = viewModel::loadImagePreview,
                 onOpenInNewTab = { url, isIncognito ->
                     pendingLongPresses.removeFirstOrNull()
                     viewModel.openUrlInNewTab(url, isIncognito = isIncognito)
@@ -679,16 +789,31 @@ internal fun BrowserScreen(
     onOpenAddressBar: () -> Unit,
     onCloseAddressBar: () -> Unit,
     onQueryChanged: (String) -> Unit,
+    onDeleteHistorySuggestion: (id: Long, currentQuery: String) -> Unit,
     onSelectSearchEngine: (SearchEngine) -> Unit,
     onSubmitInput: (String) -> Unit,
     onCopyUrl: () -> Unit,
     onShareUrl: () -> Unit,
+    onShortcutClick: (String) -> Unit = {},
+    onShortcutNewTab: (String) -> Unit = {},
+    onRemoveShortcut: (String) -> Unit = {},
+    onAddToHomeScreen: () -> Unit = {},
+    onPrintPage: () -> Unit = {},
     onHomeClick: () -> Unit = {},
     onBackClick: () -> Unit,
     onGetBackHistory: () -> List<BackHistoryItem>,
     onNavigateHistory: (Int) -> Unit,
     onReloadOrStopClick: () -> Unit,
+    onRefreshPage: () -> Unit,
     onForwardClick: () -> Unit,
+    onSwitchTabByOffset: (Int) -> Boolean,
+    onOpenFindInPage: () -> Unit,
+    onFindQueryChange: (String) -> Unit,
+    onFindPrev: () -> Unit,
+    onFindNext: () -> Unit,
+    onCloseFindInPage: () -> Unit,
+    onUpdateSitePermission: (resource: String, policy: PermissionPolicy) -> Unit,
+    onOpenSiteSettings: () -> Unit,
     onToggleBookmark: () -> Unit,
     onNewTabClick: () -> Unit,
     onNewIncognitoTabClick: () -> Unit,
@@ -722,7 +847,17 @@ internal fun BrowserScreen(
         uiState.tab.isLoading ||
         uiState.tab.isCrashed ||
         uiState.tab.sslErrorUrl != null ||
-        uiState.isAddressBarEditing
+        uiState.tab.loadErrorUrl != null ||
+        uiState.isAddressBarEditing ||
+        uiState.findState.isActive
+
+    val isToolbarSettledShown = forceShowToolbar || toolbarOffsetPx <= 0.5f
+    val isToolbarSettledHidden = !forceShowToolbar && toolbarHeightPx > 0f && toolbarOffsetPx >= toolbarHeightPx - 0.5f
+    var settledShownInset by remember { mutableStateOf(true) }
+    LaunchedEffect(isToolbarSettledShown, isToolbarSettledHidden) {
+        if (isToolbarSettledShown) settledShownInset = true
+        else if (isToolbarSettledHidden) settledShownInset = false
+    }
 
     LaunchedEffect(forceShowToolbar, uiState.tab.id) {
         if (forceShowToolbar && toolbarOffsetPx != 0f) {
@@ -736,8 +871,6 @@ internal fun BrowserScreen(
         }
     }
 
-    // 与 Chrome 一致：滚动停止后若工具栏停在中间位置，按阈值平滑吸附至全显或全隐
-    // 滚动期间直接写 mutableFloatStateOf，避免每像素启动协程
     LaunchedEffect(lastScrollEventToken, forceShowToolbar, toolbarHeightPx) {
         if (forceShowToolbar || toolbarHeightPx <= 0f || lastScrollEventToken == 0) return@LaunchedEffect
         kotlinx.coroutines.delay(140L)
@@ -758,15 +891,21 @@ internal fun BrowserScreen(
         com.dumese.qi.core.designsystem.theme.LocalQiThemeConfig.current.darkTheme == true
     val isWebContentVisible = !uiState.tab.isNewTab &&
         !uiState.tab.isCrashed &&
-        uiState.tab.sslErrorUrl == null
+        uiState.tab.sslErrorUrl == null &&
+        uiState.tab.loadErrorUrl == null
     val pageThemeColor = uiState.tab.themeColorArgb
-    val statusBarColor = when {
+    val targetBarColor = when {
         !isWebContentVisible -> MaterialTheme.colorScheme.surface
         pageThemeColor != null -> Color(pageThemeColor)
-        isDarkChrome -> Color(0xFF1C1B1F)
+        isDarkChrome -> QiWebBarDarkFallback
         else -> Color.White
     }
-    val statusBarLightIcons = statusBarColor.luminance() > 0.5f
+    val statusBarColor by animateColorAsState(
+        targetValue = targetBarColor,
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        label = "browser_bar_color",
+    )
+    val statusBarLightIcons = targetBarColor.luminance() > 0.5f
     val statusBarView = LocalView.current
     if (!statusBarView.isInEditMode) {
         SideEffect {
@@ -776,12 +915,26 @@ internal fun BrowserScreen(
         }
     }
 
+    val density = LocalDensity.current
+    val pullTriggerPx = with(density) { 80.dp.toPx() }
+    var pullDistancePx by remember { mutableFloatStateOf(0f) }
+
+    val bottomToolbar = uiState.bottomToolbar
+    val snackbarBottomPad = when {
+        uiState.isAddressBarEditing -> 12.dp
+        bottomToolbar -> 64.dp
+        else -> 16.dp
+    }
+
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = {
             SnackbarHost(
                 hostState = snackbarHostState,
-                modifier = Modifier.padding(bottom = 64.dp),
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(bottom = snackbarBottomPad),
             )
         },
     ) { innerPadding ->
@@ -797,6 +950,10 @@ internal fun BrowserScreen(
                         NewTabPage(
                             isIncognito = uiState.tab.isIncognito,
                             onSearchClick = onOpenAddressBar,
+                            topSites = uiState.topSites,
+                            onShortcutClick = onShortcutClick,
+                            onShortcutNewTab = onShortcutNewTab,
+                            onRemoveShortcut = onRemoveShortcut,
                             onSearchBoxPositioned = { ntpSearchBoxTopPx = it },
                         )
                     }
@@ -813,86 +970,194 @@ internal fun BrowserScreen(
                             onGoBack = onBackClick,
                         )
                     }
+                    uiState.tab.loadErrorUrl != null -> {
+                        LoadErrorPage(
+                            url = uiState.tab.loadErrorUrl.orEmpty(),
+                            reason = uiState.tab.loadErrorMessage.orEmpty(),
+                            onReload = onRefreshPage,
+                            onGoBack = onBackClick,
+                        )
+                    }
                     webView != null -> {
-                        val estimatedToolbarPx = with(LocalDensity.current) { 58.dp.toPx() }
-                        WebViewContainer(
-                            webView = webView,
-                            onScrollDelta = { dy, scrollY ->
-                                if (!forceShowToolbar && toolbarHeightPx > 0f) {
-                                    toolbarOffsetPx = if (scrollY <= 0) {
-                                        0f
-                                    } else {
-                                        (toolbarOffsetPx + dy).coerceIn(0f, toolbarHeightPx)
-                                    }
-                                    lastScrollEventToken++
-                                }
-                            },
+                        val estimatedToolbarPx = with(density) { 58.dp.toPx() }
+                        val reserveTop = !bottomToolbar && settledShownInset
+                        val reserveBottom = bottomToolbar && settledShownInset
+                        // 仅在工具栏完全吸附后调整一次容器高度，滚动拖拽阶段仅走 GPU translationY，避免每帧重排 WebView
+                        Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .layout { measurable, constraints ->
-                                    val effectiveHeight = if (toolbarHeightPx > 0f) toolbarHeightPx else estimatedToolbarPx
-                                    val topGap = (effectiveHeight - toolbarOffsetPx)
-                                        .roundToInt()
-                                        .coerceIn(0, constraints.maxHeight)
-                                    val contentHeight = (constraints.maxHeight - topGap).coerceAtLeast(0)
-                                    val placeable = measurable.measure(
-                                        constraints.copy(minHeight = contentHeight, maxHeight = contentHeight),
-                                    )
-                                    layout(constraints.maxWidth, constraints.maxHeight) {
-                                        placeable.place(0, topGap)
+                                .pointerInput(webView, uiState.tab.id, forceShowToolbar) {
+                                    var tracking = false
+                                    var startY = 0f
+                                    var startX = 0f
+                                    awaitPointerEventScope {
+                                        while (true) {
+                                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                                            val change = event.changes.firstOrNull() ?: continue
+                                            if (event.changes.size > 1) {
+                                                tracking = false
+                                                pullDistancePx = 0f
+                                                continue
+                                            }
+                                            if (change.pressed && !tracking) {
+                                                if (webView.scrollY == 0 && !uiState.isMenuVisible && !uiState.isAddressBarEditing) {
+                                                    tracking = true
+                                                    startY = change.position.y
+                                                    startX = change.position.x
+                                                }
+                                            } else if (change.pressed && tracking) {
+                                                val dy = change.position.y - startY
+                                                val dx = change.position.x - startX
+                                                if (webView.scrollY > 0 || dy < -12f || abs(dx) > abs(dy) * 1.15f && pullDistancePx == 0f) {
+                                                    tracking = false
+                                                    pullDistancePx = 0f
+                                                } else if (dy > 24f) {
+                                                    pullDistancePx = ((dy - 24f) * 0.55f).coerceIn(0f, pullTriggerPx * 1.4f)
+                                                }
+                                            } else if (!change.pressed && tracking) {
+                                                if (pullDistancePx >= pullTriggerPx) {
+                                                    onRefreshPage()
+                                                }
+                                                tracking = false
+                                                pullDistancePx = 0f
+                                            }
+                                        }
                                     }
                                 },
-                        )
+                        ) {
+                            WebViewContainer(
+                                webView = webView,
+                                onScrollDelta = { dy, scrollY ->
+                                    if (!forceShowToolbar && toolbarHeightPx > 0f) {
+                                        toolbarOffsetPx = if (scrollY <= 0) {
+                                            0f
+                                        } else {
+                                            (toolbarOffsetPx + dy).coerceIn(0f, toolbarHeightPx)
+                                        }
+                                        lastScrollEventToken++
+                                    }
+                                },
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        val effectiveHeight = if (toolbarHeightPx > 0f) toolbarHeightPx else estimatedToolbarPx
+                                        translationY = if (!bottomToolbar && !isToolbarSettledShown && !isToolbarSettledHidden) {
+                                            (effectiveHeight - toolbarOffsetPx) - (if (reserveTop) effectiveHeight else 0f)
+                                        } else {
+                                            0f
+                                        }
+                                    }
+                                    .layout { measurable, constraints ->
+                                        val effectiveHeight = if (toolbarHeightPx > 0f) toolbarHeightPx else estimatedToolbarPx
+                                        val topGap = if (reserveTop) effectiveHeight.roundToInt() else 0
+                                        val bottomGap = if (reserveBottom) effectiveHeight.roundToInt() else 0
+                                        val contentHeight = (constraints.maxHeight - topGap - bottomGap).coerceAtLeast(0)
+                                        val placeable = measurable.measure(
+                                            constraints.copy(minHeight = contentHeight, maxHeight = contentHeight),
+                                        )
+                                        layout(constraints.maxWidth, constraints.maxHeight) {
+                                            placeable.place(0, topGap)
+                                        }
+                                    },
+                            )
+
+                            if (pullDistancePx > 4f) {
+                                val effectiveTop = if (reserveTop && toolbarHeightPx > 0f) {
+                                    toolbarHeightPx
+                                } else {
+                                    0f
+                                }
+                                val progress = (pullDistancePx / pullTriggerPx).coerceIn(0f, 1f)
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    shadowElevation = 4.dp,
+                                    modifier = Modifier
+                                        .align(Alignment.TopCenter)
+                                        .offset {
+                                            IntOffset(
+                                                x = 0,
+                                                y = (effectiveTop + pullDistancePx - 20.dp.toPx()).roundToInt(),
+                                            )
+                                        }
+                                        .size(38.dp),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        if (progress >= 1f) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(20.dp),
+                                                strokeWidth = 2.2.dp,
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Refresh,
+                                                contentDescription = stringResource(R.string.browser_reload),
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier
+                                                    .size(20.dp)
+                                                    .graphicsLayer {
+                                                        rotationZ = progress * 270f
+                                                        alpha = (0.35f + 0.65f * progress).coerceIn(0f, 1f)
+                                                    },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
 
             if (!uiState.isAddressBarEditing && uiState.customView == null) {
-                TopToolbar(
-                    tab = uiState.tab,
-                    tabCount = uiState.displayedTabCount,
-                    sniffedCount = uiState.sniffedCount,
-                    proxyStatus = uiState.proxyStatus,
-                    toolbarColor = statusBarColor,
-                    isLightToolbar = statusBarLightIcons,
-                    isMenuVisible = uiState.isMenuVisible,
-                    isBookmarked = uiState.isBookmarked,
-                    isSiteAdBlockEnabled = uiState.isSiteAdBlockEnabled,
-                    webDarkMode = uiState.webDarkMode,
-                    onHomeClick = onHomeClick,
-                    onBackClick = onBackClick,
-                    onGetBackHistory = onGetBackHistory,
-                    onNavigateHistory = onNavigateHistory,
-                    onAddressClick = onOpenAddressBar,
-                    onReloadOrStopClick = onReloadOrStopClick,
-                    onSnifferClick = onOpenSniffer,
-                    onTabsClick = onTabsClick,
-                    onNewTabQuick = onNewTabClick,
-                    onNewIncognitoTabQuick = onNewIncognitoTabClick,
-                    onCloseTabQuick = onCloseTabClick,
-                    onMoreClick = onOpenMenu,
-                    onDismissMenu = onCloseMenu,
-                    onForward = onForwardClick,
-                    onToggleBookmark = onToggleBookmark,
-                    onSiteInfo = { showSiteInfoDialog = true },
-                    onShare = onShareUrl,
-                    onBookmarks = onOpenBookmarks,
-                    onHistory = onOpenHistory,
-                    onDownloads = onOpenDownloads,
-                    onToggleDesktopMode = onToggleDesktopMode,
-                    onToggleSiteAdBlock = onToggleSiteAdBlock,
-                    onCycleWebDarkMode = onCycleWebDarkMode,
-                    onToggleProxy = onToggleProxy,
-                    onProxy = onOpenProxy,
-                    onLocation = onOpenLocation,
-                    onSettings = onOpenSettings,
-                    onExit = onExitApp,
-                    modifier = Modifier
+                val barModifier = if (bottomToolbar) {
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .onSizeChanged { toolbarHeightPx = it.height.toFloat() }
+                        .graphicsLayer { translationY = toolbarOffsetPx }
+                } else {
+                    Modifier
                         .align(Alignment.TopCenter)
                         .statusBarsPadding()
                         .onSizeChanged { toolbarHeightPx = it.height.toFloat() }
-                        .graphicsLayer { translationY = -toolbarOffsetPx },
-                )
+                        .graphicsLayer { translationY = -toolbarOffsetPx }
+                }
+                if (uiState.findState.isActive) {
+                    FindInPageBar(
+                        state = uiState.findState,
+                        onQueryChange = onFindQueryChange,
+                        onFindPrev = onFindPrev,
+                        onFindNext = onFindNext,
+                        onClose = onCloseFindInPage,
+                        modifier = barModifier,
+                    )
+                } else {
+                    BrowserToolbar(
+                        tab = uiState.tab,
+                        tabCount = uiState.displayedTabCount,
+                        sniffedCount = uiState.sniffedCount,
+                        bottomToolbar = bottomToolbar,
+                        proxyStatus = uiState.proxyStatus,
+                        toolbarColor = statusBarColor,
+                        isLightToolbar = statusBarLightIcons,
+                        isMenuVisible = uiState.isMenuVisible,
+                        onHomeClick = onHomeClick,
+                        onGetBackHistory = onGetBackHistory,
+                        onNavigateHistory = onNavigateHistory,
+                        onAddressClick = onOpenAddressBar,
+                        onSiteInfoClick = { showSiteInfoDialog = true },
+                        onReloadOrStopClick = onReloadOrStopClick,
+                        onSnifferClick = onOpenSniffer,
+                        onTabsClick = onTabsClick,
+                        onSwitchTabByOffset = onSwitchTabByOffset,
+                        onNewTabQuick = onNewTabClick,
+                        onNewIncognitoTabQuick = onNewIncognitoTabClick,
+                        onCloseTabQuick = onCloseTabClick,
+                        onMoreClick = onOpenMenu,
+                        modifier = barModifier,
+                    )
+                }
             }
 
             if (uiState.customView == null) {
@@ -903,10 +1168,20 @@ internal fun BrowserScreen(
                         .windowInsetsTopHeight(WindowInsets.statusBars)
                         .background(statusBarColor),
                 )
+                if (bottomToolbar) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .windowInsetsBottomHeight(WindowInsets.navigationBars)
+                            .background(statusBarColor),
+                    )
+                }
             }
 
             ChromeMoreMenuOverlay(
                 expanded = uiState.isMenuVisible && !uiState.isAddressBarEditing && uiState.customView == null,
+                bottomToolbar = bottomToolbar,
                 tab = uiState.tab,
                 isBookmarked = uiState.isBookmarked,
                 isSiteAdBlockEnabled = uiState.isSiteAdBlockEnabled,
@@ -922,6 +1197,9 @@ internal fun BrowserScreen(
                 onNewIncognitoTab = onNewIncognitoTabClick,
                 onHistory = onOpenHistory,
                 onBookmarks = onOpenBookmarks,
+                onFindInPage = onOpenFindInPage,
+                onAddToHomeScreen = onAddToHomeScreen,
+                onPrintPage = onPrintPage,
                 onShare = onShareUrl,
                 onToggleSiteAdBlock = onToggleSiteAdBlock,
                 onToggleProxy = onToggleProxy,
@@ -935,14 +1213,18 @@ internal fun BrowserScreen(
 
             AddressEditOverlay(
                 visible = uiState.isAddressBarEditing,
+                bottomToolbar = bottomToolbar,
                 isFromNewTab = uiState.tab.isNewTab,
+                isIncognito = uiState.tab.isIncognito,
                 ntpSearchBoxTopPx = ntpSearchBoxTopPx,
+                currentTitle = uiState.tab.title,
                 currentUrl = uiState.tab.url,
                 clipboardUrl = clipboardUrl,
                 suggestions = uiState.suggestions,
                 searchEngines = uiState.searchEngines,
                 activeSearchEngine = uiState.activeSearchEngine,
                 onQueryChanged = onQueryChanged,
+                onDeleteHistorySuggestion = onDeleteHistorySuggestion,
                 onSelectSearchEngine = onSelectSearchEngine,
                 onSubmit = onSubmitInput,
                 onCopyCurrentUrl = onCopyUrl,
@@ -957,8 +1239,17 @@ internal fun BrowserScreen(
     if (showSiteInfoDialog) {
         SiteInfoSheet(
             url = uiState.tab.url,
+            isIncognito = uiState.tab.isIncognito,
             securityState = uiState.tab.securityState,
+            sslErrorMessage = uiState.tab.sslErrorMessage,
             blockedCount = uiState.tab.blockedCount,
+            isSiteAdBlockEnabled = uiState.isSiteAdBlockEnabled,
+            isDesktopMode = uiState.tab.isDesktopMode,
+            siteSetting = uiState.currentSiteSetting,
+            onToggleSiteAdBlock = onToggleSiteAdBlock,
+            onToggleDesktopMode = onToggleDesktopMode,
+            onUpdatePermission = onUpdateSitePermission,
+            onOpenSiteSettings = onOpenSiteSettings,
             onDismiss = { showSiteInfoDialog = false },
         )
     }

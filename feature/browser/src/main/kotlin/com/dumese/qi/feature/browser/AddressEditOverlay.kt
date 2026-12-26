@@ -3,8 +3,10 @@ package com.dumese.qi.feature.browser
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,11 +18,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -33,11 +37,14 @@ import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.NorthWest
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -63,30 +70,40 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.dumese.qi.core.common.url.ResolvedInput
+import com.dumese.qi.core.common.url.UrlResolver
 import com.dumese.qi.core.model.AddressSuggestion
 import com.dumese.qi.core.model.SearchEngine
 import com.dumese.qi.core.ui.component.ChromePopupMenu
 import com.dumese.qi.core.ui.component.ChromePopupMenuItem
+import com.dumese.qi.core.ui.component.SiteFavicon
 import kotlin.math.roundToInt
 
 @Composable
 internal fun AddressEditOverlay(
     visible: Boolean,
+    bottomToolbar: Boolean,
     isFromNewTab: Boolean,
+    isIncognito: Boolean,
     ntpSearchBoxTopPx: Float?,
+    currentTitle: String,
     currentUrl: String,
     clipboardUrl: String?,
     suggestions: List<AddressSuggestion>,
     searchEngines: List<SearchEngine> = SearchEngine.BuiltIn,
     activeSearchEngine: SearchEngine,
     onQueryChanged: (String) -> Unit,
+    onDeleteHistorySuggestion: (id: Long, currentQuery: String) -> Unit,
     onSelectSearchEngine: (SearchEngine) -> Unit,
     onSubmit: (String) -> Unit,
     onCopyCurrentUrl: () -> Unit,
@@ -95,11 +112,12 @@ internal fun AddressEditOverlay(
 ) {
     val glide = remember { Animatable(0f) }
     var isMounted by remember { mutableStateOf(visible) }
+    var deleteCandidate by remember { mutableStateOf<AddressSuggestion.HistoryItem?>(null) }
 
     val density = LocalDensity.current
     val statusBarTopPx = WindowInsets.statusBars.getTop(density).toFloat()
     val restingTopBarTopPx = statusBarTopPx + with(density) { 10.dp.toPx() }
-    val travelY = if (isFromNewTab && ntpSearchBoxTopPx != null && ntpSearchBoxTopPx > restingTopBarTopPx) {
+    val travelY = if (!bottomToolbar && isFromNewTab && ntpSearchBoxTopPx != null && ntpSearchBoxTopPx > restingTopBarTopPx) {
         ntpSearchBoxTopPx - restingTopBarTopPx
     } else {
         0f
@@ -120,7 +138,6 @@ internal fun AddressEditOverlay(
     LaunchedEffect(visible) {
         if (visible) {
             isMounted = true
-            // 等待首帧布局完成，确保滑动每一帧都平滑渲染
             withFrameNanos { }
             glide.animateTo(
                 targetValue = 1f,
@@ -138,9 +155,8 @@ internal fun AddressEditOverlay(
 
     if (!isMounted && !visible) return
 
-    // 所有逐帧动画值都延迟到 draw/layout 阶段读取，避免整个输入框与建议列表 60/120fps 重组
     val isVisibleNow by rememberUpdatedState(visible)
-    val suggestionSlideMaxPx = with(density) { (-8.dp).toPx() }
+    val suggestionSlideMaxPx = with(density) { (if (bottomToolbar) 8.dp else -8.dp).toPx() }
     val startPadRestPx = with(density) { (if (travelY > 0f) 24.dp else 48.dp).toPx() }
     val endPadRestPx = with(density) { (if (travelY > 0f) 24.dp else 92.dp).toPx() }
     val padTargetPx = with(density) { 12.dp.toPx() }
@@ -150,11 +166,290 @@ internal fun AddressEditOverlay(
     val topPadTargetPx = with(density) { 10.dp.toPx() }
     val bottomPadPx = with(density) { 10.dp.toPx() }
 
+    val inputPill: @Composable () -> Unit = {
+        Box(
+            modifier = Modifier
+                .widthIn(max = 640.dp)
+                .fillMaxWidth()
+                .graphicsLayer {
+                    val inv = 1f - glide.value
+                    translationY = if (travelY > 0f) travelY * inv else 0f
+                }
+                .layout { measurable, constraints ->
+                    val inv = 1f - glide.value
+                    val startPx = if (bottomToolbar) padTargetPx.roundToInt()
+                    else (padTargetPx + (startPadRestPx - padTargetPx) * inv).roundToInt()
+                    val endPx = if (bottomToolbar) padTargetPx.roundToInt()
+                    else (padTargetPx + (endPadRestPx - padTargetPx) * inv).roundToInt()
+                    val topPx = (topPadTargetPx + (topPadRestPx - topPadTargetPx) * inv).roundToInt()
+                    val heightPx = (pillHeightTargetPx + (pillHeightRestPx - pillHeightTargetPx) * inv).roundToInt()
+                    val innerWidth = (constraints.maxWidth - startPx - endPx).coerceAtLeast(0)
+                    val placeable = measurable.measure(
+                        constraints.copy(
+                            minWidth = innerWidth,
+                            maxWidth = innerWidth,
+                            minHeight = heightPx,
+                            maxHeight = heightPx,
+                        ),
+                    )
+                    layout(constraints.maxWidth, heightPx + topPx + bottomPadPx.roundToInt()) {
+                        placeable.placeRelative(startPx, topPx)
+                    }
+                },
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                shape = RoundedCornerShape(percent = 50),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(start = 6.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .clickable { showEngineMenu = true },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (isFromNewTab && !bottomToolbar) {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .graphicsLayer { alpha = 1f - glide.value },
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(26.dp)
+                                .graphicsLayer {
+                                    alpha = if (isFromNewTab && !bottomToolbar) glide.value else 1f
+                                }
+                                .background(
+                                    color = MaterialTheme.colorScheme.surface,
+                                    shape = CircleShape,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = activeSearchEngine.name.take(1),
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        ChromePopupMenu(
+                            expanded = showEngineMenu,
+                            onDismissRequest = { showEngineMenu = false },
+                            minWidth = 176.dp,
+                        ) {
+                            searchEngines.forEach { engine ->
+                                ChromePopupMenuItem(
+                                    text = engine.name,
+                                    tint = if (engine.id == activeSearchEngine.id) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    onClick = {
+                                        showEngineMenu = false
+                                        onSelectSearchEngine(engine)
+                                    },
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(6.dp))
+
+                    Box(modifier = Modifier.weight(1f)) {
+                        if (fieldValue.text.isEmpty()) {
+                            Text(
+                                text = stringResource(R.string.browser_address_hint),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                        BasicTextField(
+                            value = fieldValue,
+                            onValueChange = {
+                                fieldValue = it
+                                onQueryChanged(it.text)
+                            },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                color = MaterialTheme.colorScheme.onSurface,
+                            ),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            keyboardOptions = KeyboardOptions(
+                                imeAction = ImeAction.Go,
+                                keyboardType = KeyboardType.Uri,
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onGo = {
+                                    if (fieldValue.text.isNotBlank()) {
+                                        onSubmit(fieldValue.text)
+                                    }
+                                },
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(focusRequester),
+                        )
+                    }
+                    if (fieldValue.text.isNotEmpty()) {
+                        IconButton(
+                            onClick = {
+                                fieldValue = TextFieldValue("")
+                                onQueryChanged("")
+                            },
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.browser_clear),
+                                modifier = Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    val suggestionPanel: @Composable (Modifier) -> Unit = { panelModifier ->
+        Column(
+            modifier = panelModifier
+                .widthIn(max = 640.dp)
+                .fillMaxWidth()
+                .graphicsLayer {
+                    val cAlpha = ((glide.value - 0.38f) / 0.62f).coerceIn(0f, 1f)
+                    alpha = cAlpha
+                    translationY = suggestionSlideMaxPx * (1f - cAlpha)
+                }
+                .padding(horizontal = 12.dp),
+            verticalArrangement = if (bottomToolbar) {
+                Arrangement.spacedBy(8.dp, Alignment.Bottom)
+            } else {
+                Arrangement.spacedBy(8.dp)
+            },
+        ) {
+            if (currentUrl.isNotBlank() && fieldValue.text == currentUrl) {
+                CurrentUrlHeaderCard(
+                    title = currentTitle,
+                    url = currentUrl,
+                    isIncognito = isIncognito,
+                    onCopy = onCopyCurrentUrl,
+                    onShare = onShareCurrentUrl,
+                    onEdit = {
+                        fieldValue = TextFieldValue(
+                            text = currentUrl,
+                            selection = TextRange(currentUrl.length),
+                        )
+                        focusRequester.requestFocus()
+                        keyboardController?.show()
+                    },
+                )
+            }
+
+            if (!clipboardUrl.isNullOrBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { onSubmit(clipboardUrl) },
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ContentPaste,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.browser_clipboard_visit),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(
+                                text = clipboardUrl,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+
+            val trimmedQuery = fieldValue.text.trim()
+            val showDirectAction = trimmedQuery.isNotEmpty() && trimmedQuery != currentUrl
+            if (showDirectAction || suggestions.isNotEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    LazyColumn(
+                        reverseLayout = bottomToolbar,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 360.dp),
+                    ) {
+                        if (showDirectAction) {
+                            item(key = "__direct_action__") {
+                                DirectActionRow(
+                                    query = trimmedQuery,
+                                    engineName = activeSearchEngine.name,
+                                    onClick = { onSubmit(trimmedQuery) },
+                                )
+                            }
+                        }
+                        items(items = suggestions, key = { it.key }) { item ->
+                            SuggestionItemRow(
+                                item = item,
+                                query = trimmedQuery,
+                                isIncognito = isIncognito,
+                                onClick = { onSubmit(item.url) },
+                                onLongClick = if (item is AddressSuggestion.HistoryItem && item.id > 0L) {
+                                    { deleteCandidate = item }
+                                } else null,
+                                onFill = {
+                                    fieldValue = TextFieldValue(
+                                        text = item.url,
+                                        selection = TextRange(item.url.length),
+                                    )
+                                    onQueryChanged(item.url)
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer {
-                // 与 Chrome 145 一致：进入瞬间清场为纯底色，退出末段才快速淡出，杜绝双层搜索框与 Logo 重影
                 val p = glide.value
                 alpha = if (isVisibleNow) (p / 0.06f).coerceIn(0f, 1f) else (p / 0.22f).coerceIn(0f, 1f)
             }
@@ -169,335 +464,268 @@ internal fun AddressEditOverlay(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
+                .navigationBarsPadding()
                 .imePadding(),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // 胶囊内部集成搜索引擎徽标（对齐 Chrome 145），布局阶段插值避免每帧重组
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .graphicsLayer {
-                        val inv = 1f - glide.value
-                        translationY = if (travelY > 0f) travelY * inv else 0f
-                    }
-                    .layout { measurable, constraints ->
-                        val inv = 1f - glide.value
-                        val startPx = (padTargetPx + (startPadRestPx - padTargetPx) * inv).roundToInt()
-                        val endPx = (padTargetPx + (endPadRestPx - padTargetPx) * inv).roundToInt()
-                        val topPx = (topPadTargetPx + (topPadRestPx - topPadTargetPx) * inv).roundToInt()
-                        val heightPx = (pillHeightTargetPx + (pillHeightRestPx - pillHeightTargetPx) * inv).roundToInt()
-                        val innerWidth = (constraints.maxWidth - startPx - endPx).coerceAtLeast(0)
-                        val placeable = measurable.measure(
-                            constraints.copy(
-                                minWidth = innerWidth,
-                                maxWidth = innerWidth,
-                                minHeight = heightPx,
-                                maxHeight = heightPx,
-                            ),
-                        )
-                        layout(constraints.maxWidth, heightPx + topPx + bottomPadPx.roundToInt()) {
-                            placeable.placeRelative(startPx, topPx)
-                        }
-                    },
-            ) {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    shape = RoundedCornerShape(percent = 50),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(start = 6.dp, end = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .clickable { showEngineMenu = true },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (isFromNewTab) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Search,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .graphicsLayer { alpha = 1f - glide.value },
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(26.dp)
-                                    .graphicsLayer { alpha = if (isFromNewTab) glide.value else 1f }
-                                    .background(
-                                        color = MaterialTheme.colorScheme.surface,
-                                        shape = CircleShape,
-                                    ),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = activeSearchEngine.name.take(1),
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                            ChromePopupMenu(
-                                expanded = showEngineMenu,
-                                onDismissRequest = { showEngineMenu = false },
-                                minWidth = 176.dp,
-                            ) {
-                                searchEngines.forEach { engine ->
-                                    ChromePopupMenuItem(
-                                        text = engine.name,
-                                        tint = if (engine.id == activeSearchEngine.id) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurface
-                                        },
-                                        onClick = {
-                                            showEngineMenu = false
-                                            onSelectSearchEngine(engine)
-                                        },
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.width(6.dp))
-
-                        Box(modifier = Modifier.weight(1f)) {
-                            if (fieldValue.text.isEmpty()) {
-                                Text(
-                                    text = stringResource(R.string.browser_address_hint),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                )
-                            }
-                            BasicTextField(
-                                value = fieldValue,
-                                onValueChange = {
-                                    fieldValue = it
-                                    onQueryChanged(it.text)
-                                },
-                                singleLine = true,
-                                textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                ),
-                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                keyboardOptions = KeyboardOptions(
-                                    imeAction = ImeAction.Go,
-                                    keyboardType = KeyboardType.Uri,
-                                ),
-                                keyboardActions = KeyboardActions(
-                                    onGo = {
-                                        if (fieldValue.text.isNotBlank()) {
-                                            onSubmit(fieldValue.text)
-                                        }
-                                    },
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .focusRequester(focusRequester),
-                            )
-                        }
-                        if (fieldValue.text.isNotEmpty()) {
-                            IconButton(
-                                onClick = {
-                                    fieldValue = TextFieldValue("")
-                                    onQueryChanged("")
-                                },
-                                modifier = Modifier.size(36.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = stringResource(R.string.browser_clear),
-                                    modifier = Modifier.size(18.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Suggestions & quick actions fade in cleanly once the pill glides near the top
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .graphicsLayer {
-                        val cAlpha = ((glide.value - 0.38f) / 0.62f).coerceIn(0f, 1f)
-                        alpha = cAlpha
-                        translationY = suggestionSlideMaxPx * (1f - cAlpha)
-                    }
-                    .padding(horizontal = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                // Quick actions for current page URL (shown only before user edits input)
-                if (currentUrl.isNotBlank() && fieldValue.text == currentUrl) {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            TextButton(onClick = onCopyCurrentUrl) {
-                                Icon(
-                                    imageVector = Icons.Rounded.ContentCopy,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(stringResource(R.string.browser_copy))
-                            }
-                            TextButton(onClick = onShareCurrentUrl) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Share,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(stringResource(R.string.browser_share))
-                            }
-                            TextButton(
-                                onClick = {
-                                    fieldValue = TextFieldValue(
-                                        text = currentUrl,
-                                        selection = TextRange(currentUrl.length),
-                                    )
-                                    focusRequester.requestFocus()
-                                    keyboardController?.show()
-                                },
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Edit,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(stringResource(R.string.browser_edit))
-                            }
-                        }
-                    }
-                }
-
-                // Clipboard URL suggestion card (matches Chrome 145 rounded suggestion card)
-                if (!clipboardUrl.isNullOrBlank()) {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable { onSubmit(clipboardUrl) },
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.ContentPaste,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = stringResource(R.string.browser_clipboard_visit),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                                Text(
-                                    text = clipboardUrl,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Local suggestions (bookmarks & history, grouped rounded cards matching Chrome 145)
-                if (suggestions.isNotEmpty()) {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        LazyColumn(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 360.dp),
-                        ) {
-                            items(items = suggestions, key = { it.key }) { item ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { onSubmit(item.url) }
-                                        .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Icon(
-                                        imageVector = when (item) {
-                                            is AddressSuggestion.BookmarkItem -> Icons.Rounded.Bookmark
-                                            is AddressSuggestion.HistoryItem -> Icons.Rounded.History
-                                        },
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = item.title,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Text(
-                                            text = item.url,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            fieldValue = TextFieldValue(
-                                                text = item.url,
-                                                selection = TextRange(item.url.length),
-                                            )
-                                            onQueryChanged(item.url)
-                                        },
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.NorthWest,
-                                            contentDescription = stringResource(R.string.browser_edit),
-                                            modifier = Modifier.size(18.dp),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+            if (bottomToolbar) {
+                suggestionPanel(Modifier.weight(1f).padding(top = 8.dp))
+                inputPill()
+            } else {
+                inputPill()
+                suggestionPanel(Modifier.weight(1f))
             }
         }
+    }
+
+    deleteCandidate?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteCandidate = null },
+            title = { Text(stringResource(R.string.browser_remove_suggestion_title)) },
+            text = {
+                Text(
+                    text = target.title.ifBlank { target.url },
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDeleteHistorySuggestion(target.id, fieldValue.text)
+                        deleteCandidate = null
+                    },
+                ) {
+                    Text(stringResource(R.string.browser_remove), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteCandidate = null }) {
+                    Text(stringResource(R.string.browser_cancel))
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun CurrentUrlHeaderCard(
+    title: String,
+    url: String,
+    isIncognito: Boolean,
+    onCopy: () -> Unit,
+    onShare: () -> Unit,
+    onEdit: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SiteFavicon(
+                url = url,
+                isIncognito = isIncognito,
+                modifier = Modifier.size(20.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Public,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title.ifBlank { UrlResolver.extractHost(url) },
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = url,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            IconButton(onClick = onShare, modifier = Modifier.size(40.dp)) {
+                Icon(
+                    imageVector = Icons.Rounded.Share,
+                    contentDescription = stringResource(R.string.browser_share),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            IconButton(onClick = onCopy, modifier = Modifier.size(40.dp)) {
+                Icon(
+                    imageVector = Icons.Rounded.ContentCopy,
+                    contentDescription = stringResource(R.string.browser_copy),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            IconButton(onClick = onEdit, modifier = Modifier.size(40.dp)) {
+                Icon(
+                    imageVector = Icons.Rounded.Edit,
+                    contentDescription = stringResource(R.string.browser_edit),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DirectActionRow(
+    query: String,
+    engineName: String,
+    onClick: () -> Unit,
+) {
+    val resolved = remember(query) { UrlResolver.resolve(query) }
+    val isUrl = resolved is ResolvedInput.Url
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = if (isUrl) Icons.Rounded.Public else Icons.Rounded.Search,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = if (isUrl) {
+                    (resolved as ResolvedInput.Url).url
+                } else {
+                    query
+                },
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = if (isUrl) {
+                    stringResource(R.string.browser_open_url_action)
+                } else {
+                    stringResource(R.string.browser_search_with_engine, engineName)
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SuggestionItemRow(
+    item: AddressSuggestion,
+    query: String,
+    isIncognito: Boolean,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)?,
+    onFill: () -> Unit,
+) {
+    val highlightColor = MaterialTheme.colorScheme.primary
+    val titleText = remember(item.title, query, highlightColor) {
+        highlightMatch(item.title, query, highlightColor)
+    }
+    val urlText = remember(item.url, query, highlightColor) {
+        highlightMatch(item.url, query, highlightColor)
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
+            .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SiteFavicon(
+            url = item.url,
+            isIncognito = isIncognito,
+            modifier = Modifier.size(20.dp),
+        ) {
+            Icon(
+                imageVector = when (item) {
+                    is AddressSuggestion.BookmarkItem -> Icons.Rounded.Bookmark
+                    is AddressSuggestion.HistoryItem -> Icons.Rounded.History
+                },
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = titleText,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = urlText,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        IconButton(onClick = onFill) {
+            Icon(
+                imageVector = Icons.Rounded.NorthWest,
+                contentDescription = stringResource(R.string.browser_edit),
+                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+private fun highlightMatch(
+    text: String,
+    query: String,
+    highlightColor: androidx.compose.ui.graphics.Color,
+): AnnotatedString {
+    if (query.isBlank()) return AnnotatedString(text)
+    val startIdx = text.indexOf(query, ignoreCase = true)
+    if (startIdx < 0) return AnnotatedString(text)
+    val endIdx = (startIdx + query.length).coerceAtMost(text.length)
+    return buildAnnotatedString {
+        append(text)
+        addStyle(
+            style = SpanStyle(
+                fontWeight = FontWeight.SemiBold,
+                color = highlightColor,
+            ),
+            start = startIdx,
+            end = endIdx,
+        )
     }
 }

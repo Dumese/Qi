@@ -35,4 +35,7 @@
     <string name="proxy_test_node">單獨測速</string>
     <string name="proxy_auto_select_on">自動選擇中</string>
     <string name="proxy_subscription_refresh_failed">訂閱更新失敗，已保留原有節點。</string>
+    <string name="proxy_subscription_refresh_failed_reason">訂閱更新失敗（%1$s），已保留原有節點。</string>
+    <string name="proxy_allow_pin_sha256_title">允許 pinSHA256 略過憑證驗證</string>
+    <string name="proxy_allow_pin_sha256_desc">相容帶有 pinSHA256 的 Hysteria2 節點，開啟後會略過 TLS 憑證驗證（存在中間人風險），預設關閉。</string>
 </resources>
