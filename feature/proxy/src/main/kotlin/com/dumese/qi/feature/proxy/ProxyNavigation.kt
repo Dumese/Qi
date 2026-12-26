@@ -17,25 +17,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -45,20 +41,19 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -67,9 +62,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import com.dumese.qi.core.common.dispatcher.IoDispatcher
-import com.dumese.qi.core.ui.component.ChromePopupMenu
-import com.dumese.qi.core.ui.component.ChromePopupMenuItem
 import com.dumese.qi.core.data.repository.ProxyRepository
+import com.dumese.qi.core.data.repository.UserSettingsRepository
 import com.dumese.qi.core.model.ProxyMode
 import com.dumese.qi.core.model.ProxyNode
 import com.dumese.qi.core.model.ProxyRuntimeState
@@ -77,6 +71,9 @@ import com.dumese.qi.core.model.ProxySubscription
 import com.dumese.qi.core.proxy.ProxyController
 import com.dumese.qi.core.proxy.ProxyShareLinkParser
 import com.dumese.qi.core.proxy.ProxyStatus
+import com.dumese.qi.core.ui.component.ChromePopupMenu
+import com.dumese.qi.core.ui.component.ChromePopupMenuItem
+import com.dumese.qi.core.ui.component.QiEmptyState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.async
@@ -85,6 +82,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -93,6 +91,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.text.DateFormat
+import java.util.Date
+import java.util.Locale
 import javax.inject.Inject
 
 @Serializable
@@ -111,25 +112,38 @@ data class ProxyUiState(
     val subscriptions: List<ProxySubscription> = emptyList(),
     val nodes: List<ProxyNode> = emptyList(),
     val isTesting: Boolean = false,
+    val refreshingSubIds: Set<Long> = emptySet(),
 )
 
 @HiltViewModel
 class ProxyViewModel @Inject constructor(
     private val proxyController: ProxyController,
     private val proxyRepository: ProxyRepository,
+    private val userSettingsRepository: UserSettingsRepository,
     private val okHttpClient: OkHttpClient,
     @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
 
     private val isTesting = MutableStateFlow(false)
+    private val refreshingSubIds = MutableStateFlow<Set<Long>>(emptySet())
+
+    init {
+        viewModelScope.launch {
+            val saved = userSettingsRepository.userSettings.first().proxy
+            val nodes = proxyRepository.getNodes()
+            val savedNode = saved.selectedNodeId?.let { id -> nodes.firstOrNull { it.id == id } }
+            proxyController.restoreSelection(saved.mode, savedNode?.id, savedNode?.name)
+        }
+    }
 
     val uiState: StateFlow<ProxyUiState> = combine(
         proxyController.status,
         proxyRepository.observeSubscriptions(),
         proxyRepository.observeNodes(),
         isTesting,
-    ) { status, subs, nodes, testing ->
-        ProxyUiState(status, subs, nodes, testing)
+        refreshingSubIds,
+    ) { status, subs, nodes, testing, refreshing ->
+        ProxyUiState(status, subs, nodes, testing, refreshing)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -142,11 +156,24 @@ class ProxyViewModel @Inject constructor(
         } else {
             proxyController.stop()
         }
+        viewModelScope.launch {
+            userSettingsRepository.update { it.copy(proxy = it.proxy.copy(enabled = enabled)) }
+        }
     }
 
-    fun setMode(mode: ProxyMode) = proxyController.setMode(mode)
+    fun setMode(mode: ProxyMode) {
+        proxyController.setMode(mode)
+        viewModelScope.launch {
+            userSettingsRepository.update { it.copy(proxy = it.proxy.copy(mode = mode)) }
+        }
+    }
 
-    fun selectNode(node: ProxyNode) = proxyController.selectNode(node)
+    fun selectNode(node: ProxyNode) {
+        proxyController.selectNode(node)
+        viewModelScope.launch {
+            userSettingsRepository.update { it.copy(proxy = it.proxy.copy(selectedNodeId = node.id)) }
+        }
+    }
 
     fun importClipboard(raw: String, onDone: (Int) -> Unit) {
         viewModelScope.launch {
@@ -160,19 +187,25 @@ class ProxyViewModel @Inject constructor(
 
     fun addSubscription(name: String, url: String, onDone: (Int) -> Unit) {
         viewModelScope.launch {
+            val cleanUrl = url.trim()
             val subId = proxyRepository.addSubscription(
-                ProxySubscription(name = name.ifBlank { url }, url = url.trim()),
+                ProxySubscription(name = name.trim().ifBlank { cleanUrl }, url = cleanUrl),
             )
+            refreshingSubIds.value = refreshingSubIds.value + subId
             val count = refreshSubscriptionInternal(
-                ProxySubscription(id = subId, name = name.ifBlank { url }, url = url.trim()),
+                ProxySubscription(id = subId, name = name.trim().ifBlank { cleanUrl }, url = cleanUrl),
             )
+            refreshingSubIds.value = refreshingSubIds.value - subId
             onDone(count)
         }
     }
 
     fun refreshSubscription(sub: ProxySubscription, onDone: (Int) -> Unit) {
+        if (sub.id in refreshingSubIds.value) return
         viewModelScope.launch {
+            refreshingSubIds.value = refreshingSubIds.value + sub.id
             val count = refreshSubscriptionInternal(sub)
+            refreshingSubIds.value = refreshingSubIds.value - sub.id
             onDone(count)
         }
     }
@@ -220,11 +253,24 @@ class ProxyViewModel @Inject constructor(
         }
 
     fun deleteSubscription(id: Long) {
-        viewModelScope.launch { proxyRepository.deleteSubscription(id) }
+        viewModelScope.launch {
+            proxyRepository.deleteSubscription(id)
+            val currentSelected = uiState.value.status.selectedNodeId
+            if (currentSelected != null && uiState.value.nodes.none { it.id == currentSelected && it.subscriptionId != id }) {
+                proxyController.selectNode(null)
+                userSettingsRepository.update { it.copy(proxy = it.proxy.copy(selectedNodeId = null)) }
+            }
+        }
     }
 
     fun deleteNode(id: Long) {
-        viewModelScope.launch { proxyRepository.deleteNode(id) }
+        viewModelScope.launch {
+            proxyRepository.deleteNode(id)
+            if (uiState.value.status.selectedNodeId == id) {
+                proxyController.selectNode(null)
+                userSettingsRepository.update { it.copy(proxy = it.proxy.copy(selectedNodeId = null)) }
+            }
+        }
     }
 
     fun testAllNodes() {
@@ -252,7 +298,7 @@ class ProxyViewModel @Inject constructor(
             .filter { (it.latencyMs ?: -1) > 0 }
             .minByOrNull { it.latencyMs!! }
         if (fastest != null) {
-            proxyController.selectNode(fastest)
+            selectNode(fastest)
         }
     }
 }
@@ -267,21 +313,36 @@ internal fun ProxyRoute(
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val dateTimeFormat = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, Locale.getDefault()) }
+
     var showAddMenu by remember { mutableStateOf(false) }
     var showSubDialog by remember { mutableStateOf(false) }
     var showManualDialog by remember { mutableStateOf(false) }
     var editingSub by remember { mutableStateOf<ProxySubscription?>(null) }
+    var deleteSubConfirm by remember { mutableStateOf<ProxySubscription?>(null) }
+    val collapsedGroups = remember { mutableStateMapOf<Long, Boolean>() }
 
     val importedFormat = stringResource(R.string.proxy_imported_count)
+    val updateViaProxyLabel = stringResource(R.string.proxy_via_proxy_short)
+    val updateDirectLabel = stringResource(R.string.proxy_via_direct_short)
 
+    val pageBackground = MaterialTheme.colorScheme.surfaceContainer
     Scaffold(
+        containerColor = pageBackground,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = pageBackground,
+                    scrolledContainerColor = pageBackground,
+                ),
                 title = { Text(stringResource(R.string.proxy_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.proxy_back))
+                        Icon(
+                            Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(R.string.proxy_back),
+                        )
                     }
                 },
                 actions = {
@@ -340,7 +401,14 @@ internal fun ProxyRoute(
                         enabled = !uiState.isTesting && uiState.nodes.isNotEmpty(),
                         modifier = Modifier.weight(1f),
                     ) {
-                        Icon(Icons.Rounded.Speed, contentDescription = null, modifier = Modifier.size(18.dp))
+                        if (uiState.isTesting) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                            )
+                        } else {
+                            Icon(Icons.Rounded.Speed, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(stringResource(R.string.proxy_test_all))
                     }
@@ -355,18 +423,25 @@ internal fun ProxyRoute(
             }
         },
     ) { innerPadding ->
+        val isStarting = uiState.status.runtimeState == ProxyRuntimeState.Starting
+        val isRunning = uiState.status.runtimeState == ProxyRuntimeState.Running
+        val nodesBySub = remember(uiState.nodes) { uiState.nodes.groupBy { it.subscriptionId } }
+        val manualNodes = nodesBySub[null].orEmpty()
+
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            item {
+            item(key = "status_card") {
                 Surface(
-                    shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(
@@ -377,8 +452,9 @@ internal fun ProxyRoute(
                                 Text(
                                     text = when (uiState.status.runtimeState) {
                                         ProxyRuntimeState.Running -> stringResource(R.string.proxy_status_on)
+                                        ProxyRuntimeState.Starting -> stringResource(R.string.proxy_status_starting)
                                         ProxyRuntimeState.Error -> stringResource(R.string.proxy_status_error)
-                                        else -> stringResource(R.string.proxy_status_off)
+                                        ProxyRuntimeState.Stopped -> stringResource(R.string.proxy_status_off)
                                     },
                                     style = MaterialTheme.typography.titleMedium,
                                 )
@@ -390,8 +466,17 @@ internal fun ProxyRoute(
                                     )
                                 }
                             }
+                            if (isStarting) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier
+                                        .padding(end = 10.dp)
+                                        .size(20.dp),
+                                    strokeWidth = 2.dp,
+                                )
+                            }
                             Switch(
-                                checked = uiState.status.runtimeState == ProxyRuntimeState.Running,
+                                checked = isRunning || isStarting,
+                                enabled = !isStarting,
                                 onCheckedChange = viewModel::toggleProxy,
                             )
                         }
@@ -425,233 +510,148 @@ internal fun ProxyRoute(
                 }
             }
 
-            if (uiState.subscriptions.isNotEmpty()) {
-                items(items = uiState.subscriptions, key = { "sub_${it.id}" }) { sub ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { editingSub = sub },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = sub.name,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = "${sub.updateIntervalHours}h" + if (sub.updateViaProxy) " · Proxy" else " · Direct",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        IconButton(
-                            onClick = {
+            if (uiState.subscriptions.isEmpty() && uiState.nodes.isEmpty()) {
+                item(key = "empty") {
+                    Box(modifier = Modifier.fillParentMaxHeight(0.6f)) {
+                        QiEmptyState(title = stringResource(R.string.proxy_empty_nodes))
+                    }
+                }
+            } else {
+                uiState.subscriptions.forEach { sub ->
+                    val subNodes = nodesBySub[sub.id].orEmpty()
+                    val isCollapsed = collapsedGroups[sub.id] == true
+                    val isRefreshing = sub.id in uiState.refreshingSubIds
+                    item(key = "sub_header_${sub.id}") {
+                        SubscriptionGroupHeader(
+                            title = sub.name,
+                            subtitle = buildString {
+                                append(stringResource(R.string.proxy_sub_interval_short, sub.updateIntervalHours))
+                                append(" · ")
+                                append(if (sub.updateViaProxy) updateViaProxyLabel else updateDirectLabel)
+                                if (sub.lastUpdatedAt > 0L) {
+                                    append(" · ${dateTimeFormat.format(Date(sub.lastUpdatedAt))}")
+                                }
+                            },
+                            collapsed = isCollapsed,
+                            isRefreshing = isRefreshing,
+                            onToggleCollapse = { collapsedGroups[sub.id] = !isCollapsed },
+                            onEdit = { editingSub = sub },
+                            onRefresh = {
                                 viewModel.refreshSubscription(sub) { count ->
                                     scope.launch { snackbarHostState.showSnackbar(importedFormat.format(count)) }
                                 }
                             },
-                        ) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                        }
-                        IconButton(onClick = { viewModel.deleteSubscription(sub.id) }) {
-                            Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                            onDelete = { deleteSubConfirm = sub },
+                        )
+                    }
+                    if (!isCollapsed) {
+                        itemsIndexed(
+                            items = subNodes,
+                            key = { _, n -> "node_${n.id}" },
+                        ) { idx, node ->
+                            ProxyNodeCard(
+                                positionIndex = idx,
+                                groupSize = subNodes.size,
+                                node = node,
+                                selected = node.id == uiState.status.selectedNodeId,
+                                onSelect = { viewModel.selectNode(node) },
+                                onTest = { viewModel.testSingleNode(node) },
+                                onDelete = { viewModel.deleteNode(node.id) },
+                            )
                         }
                     }
                 }
-            }
 
-            if (uiState.nodes.isEmpty()) {
-                item {
-                    Text(
-                        text = stringResource(R.string.proxy_empty_nodes),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = 24.dp),
-                    )
-                }
-            } else {
-                items(items = uiState.nodes, key = { "node_${it.id}" }) { node ->
-                    val selected = node.id == uiState.status.selectedNodeId
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { viewModel.selectNode(node) }
-                            .padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = selected, onClick = { viewModel.selectNode(node) })
-                        Column(modifier = Modifier.weight(1f)) {
+                if (manualNodes.isNotEmpty()) {
+                    val manualCollapsed = collapsedGroups[MANUAL_GROUP_KEY] == true
+                    item(key = "manual_header") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { collapsedGroups[MANUAL_GROUP_KEY] = !manualCollapsed }
+                                .padding(start = 28.dp, end = 16.dp, top = 16.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             Text(
-                                text = node.name,
-                                style = MaterialTheme.typography.bodyLarge,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = node.protocol,
-                                style = MaterialTheme.typography.bodySmall,
+                                text = stringResource(R.string.proxy_manual_group),
+                                style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
                             )
-                        }
-                        val latencyText = when (val ms = node.latencyMs) {
-                            null -> "—"
-                            in 0..Int.MAX_VALUE -> "${ms}ms"
-                            else -> stringResource(R.string.proxy_timeout)
-                        }
-                        val latencyColor = when (val ms = node.latencyMs) {
-                            null -> MaterialTheme.colorScheme.onSurfaceVariant
-                            in 0..149 -> Color(0xFF2E7D32)
-                            in 150..399 -> Color(0xFFEF6C00)
-                            else -> MaterialTheme.colorScheme.error
-                        }
-                        Text(text = latencyText, color = latencyColor, style = MaterialTheme.typography.labelMedium)
-                        IconButton(onClick = { viewModel.deleteNode(node.id) }) {
-                            Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(
+                                imageVector = if (manualCollapsed) Icons.Rounded.ExpandMore else Icons.Rounded.ExpandLess,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
+                            )
                         }
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    if (!manualCollapsed) {
+                        itemsIndexed(
+                            items = manualNodes,
+                            key = { _, n -> "node_${n.id}" },
+                        ) { idx, node ->
+                            ProxyNodeCard(
+                                positionIndex = idx,
+                                groupSize = manualNodes.size,
+                                node = node,
+                                selected = node.id == uiState.status.selectedNodeId,
+                                onSelect = { viewModel.selectNode(node) },
+                                onTest = { viewModel.testSingleNode(node) },
+                                onDelete = { viewModel.deleteNode(node.id) },
+                            )
+                        }
+                    }
                 }
             }
         }
     }
 
     if (showSubDialog) {
-        var name by remember { mutableStateOf("") }
-        var url by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showSubDialog = false },
-            title = { Text(stringResource(R.string.proxy_add_subscription)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = { name = it },
-                        label = { Text(stringResource(R.string.proxy_sub_name)) },
-                        singleLine = true,
-                    )
-                    OutlinedTextField(
-                        value = url,
-                        onValueChange = { url = it },
-                        label = { Text(stringResource(R.string.proxy_sub_url)) },
-                        singleLine = true,
-                    )
+        AddSubscriptionDialog(
+            onConfirm = { name, url ->
+                viewModel.addSubscription(name, url) { count ->
+                    scope.launch { snackbarHostState.showSnackbar(importedFormat.format(count)) }
                 }
+                showSubDialog = false
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.addSubscription(name, url) { count ->
-                            scope.launch { snackbarHostState.showSnackbar(importedFormat.format(count)) }
-                        }
-                        showSubDialog = false
-                    },
-                    enabled = url.trim().startsWith("http"),
-                ) {
-                    Text(stringResource(R.string.proxy_save))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showSubDialog = false }) {
-                    Text(stringResource(R.string.proxy_cancel))
-                }
-            },
+            onDismiss = { showSubDialog = false },
         )
     }
 
     if (showManualDialog) {
-        var name by remember { mutableStateOf("") }
-        var link by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showManualDialog = false },
-            title = { Text(stringResource(R.string.proxy_manual_node)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = { name = it },
-                        label = { Text(stringResource(R.string.proxy_sub_name)) },
-                        singleLine = true,
-                    )
-                    OutlinedTextField(
-                        value = link,
-                        onValueChange = { link = it },
-                        label = { Text("ss:// vmess:// vless:// trojan:// hy2:// tuic://") },
-                        singleLine = false,
-                        maxLines = 4,
-                    )
+        AddManualNodeDialog(
+            onConfirm = { name, link ->
+                viewModel.addManualNode(name, link) { count ->
+                    scope.launch { snackbarHostState.showSnackbar(importedFormat.format(count)) }
                 }
+                showManualDialog = false
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.addManualNode(name, link) { count ->
-                            scope.launch { snackbarHostState.showSnackbar(importedFormat.format(count)) }
-                        }
-                        showManualDialog = false
-                    },
-                    enabled = link.isNotBlank(),
-                ) {
-                    Text(stringResource(R.string.proxy_save))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showManualDialog = false }) {
-                    Text(stringResource(R.string.proxy_cancel))
-                }
-            },
+            onDismiss = { showManualDialog = false },
         )
     }
 
     editingSub?.let { sub ->
-        var name by remember(sub) { mutableStateOf(sub.name) }
-        var interval by remember(sub) { mutableStateOf(sub.updateIntervalHours.toString()) }
-        var viaProxy by remember(sub) { mutableStateOf(sub.updateViaProxy) }
-        AlertDialog(
-            onDismissRequest = { editingSub = null },
-            title = { Text(sub.name) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = { name = it },
-                        label = { Text(stringResource(R.string.proxy_sub_name)) },
-                        singleLine = true,
-                    )
-                    OutlinedTextField(
-                        value = interval,
-                        onValueChange = { interval = it },
-                        label = { Text(stringResource(R.string.proxy_sub_interval_hours)) },
-                        singleLine = true,
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(stringResource(R.string.proxy_sub_via_proxy), modifier = Modifier.weight(1f))
-                        Switch(checked = viaProxy, onCheckedChange = { viaProxy = it })
-                    }
-                }
+        EditSubscriptionDialog(
+            subscription = sub,
+            onConfirm = { updated ->
+                viewModel.updateSubscription(updated)
+                editingSub = null
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.updateSubscription(
-                            sub.copy(
-                                name = name.ifBlank { sub.name },
-                                updateIntervalHours = interval.toIntOrNull()?.coerceIn(1, 168) ?: sub.updateIntervalHours,
-                                updateViaProxy = viaProxy,
-                            ),
-                        )
-                        editingSub = null
-                    },
-                ) { Text(stringResource(R.string.proxy_save)) }
+            onDismiss = { editingSub = null },
+        )
+    }
+
+    deleteSubConfirm?.let { sub ->
+        DeleteSubscriptionConfirmDialog(
+            subscription = sub,
+            onConfirm = {
+                viewModel.deleteSubscription(sub.id)
+                deleteSubConfirm = null
             },
-            dismissButton = {
-                TextButton(onClick = { editingSub = null }) { Text(stringResource(R.string.proxy_cancel)) }
-            },
+            onDismiss = { deleteSubConfirm = null },
         )
     }
 }
+
+private const val MANUAL_GROUP_KEY = -1L

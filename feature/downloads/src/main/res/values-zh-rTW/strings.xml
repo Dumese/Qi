@@ -26,4 +26,26 @@
     <string name="downloads_status_merging">合併中…</string>
     <string name="downloads_status_failed">失敗</string>
     <string name="downloads_non_resumable">無法續傳</string>
+    <string name="downloads_search">搜尋下載</string>
+    <string name="downloads_search_hint">搜尋檔名或連結</string>
+    <string name="downloads_close_search">關閉搜尋</string>
+    <string name="downloads_more_options">更多選項</string>
+    <string name="downloads_no_results">無符合的下載紀錄</string>
+    <string name="downloads_tab_completed_count">已完成 %1$d</string>
+    <string name="downloads_open_folder">開啟下載資料夾</string>
+    <string name="downloads_clear_completed">清空已完成紀錄</string>
+    <string name="downloads_clear_completed_message">確定清空所有已完成下載紀錄嗎？本機檔案會保留。</string>
+    <string name="downloads_select_all">全選</string>
+    <string name="downloads_selected_count">已選 %1$d 項</string>
+    <string name="downloads_delete_selected_message">確定刪除選取的 %1$d 筆紀錄嗎？</string>
+    <string name="downloads_filename_optional">檔案名稱（選填）</string>
+    <string name="downloads_paste">貼上</string>
+    <string name="downloads_via_proxy">將透過內建代理下載</string>
+    <string name="downloads_cancel_task">取消任務</string>
+    <string name="downloads_cancel_confirm_title">取消下載？</string>
+    <string name="downloads_cancel_confirm_message">確定取消「%1$s」並捨棄已下載的進度嗎？</string>
+    <string name="downloads_ts_fallback_notice">轉封裝 MP4 失敗，已保留為 TS 格式。</string>
+    <string name="downloads_eta_hm">剩餘 %1$d 小時 %2$d 分</string>
+    <string name="downloads_eta_ms">剩餘 %1$d 分 %2$d 秒</string>
+    <string name="downloads_eta_s">剩餘 %1$d 秒</string>
 </resources>

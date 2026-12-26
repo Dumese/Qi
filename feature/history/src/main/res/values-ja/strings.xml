@@ -14,4 +14,12 @@
     <string name="history_range_last_hour">過去1時間</string>
     <string name="history_range_today">今日</string>
     <string name="history_range_all">全期間</string>
+    <string name="history_delete_item">この履歴を削除</string>
+    <string name="history_deleted">履歴を削除しました</string>
+    <string name="history_cleared">履歴を消去しました</string>
+    <string name="history_undo">元に戻す</string>
+    <string name="history_copied">リンクをコピーしました</string>
+    <string name="history_open_new_tab">新しいタブで開く</string>
+    <string name="history_open_incognito">シークレットタブで開く</string>
+    <string name="history_copy_link">リンクをコピー</string>
 </resources>

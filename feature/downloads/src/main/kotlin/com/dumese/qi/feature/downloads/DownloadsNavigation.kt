@@ -1,89 +1,68 @@
 package com.dumese.qi.feature.downloads
 
+import android.app.DownloadManager as AndroidDownloadManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Surface
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.ui.draw.clip
-import com.dumese.qi.core.ui.component.ChromeCardPosition
-import com.dumese.qi.core.ui.component.ChromePopupMenu
-import com.dumese.qi.core.ui.component.ChromePopupMenuItem
-import com.dumese.qi.core.ui.component.chromeCardPosition
-import com.dumese.qi.core.ui.component.chromeCardShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -92,11 +71,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
+import com.dumese.qi.core.data.repository.UserSettingsRepository
 import com.dumese.qi.core.download.DownloadManager
 import com.dumese.qi.core.model.DownloadStatus
 import com.dumese.qi.core.model.DownloadTask
 import com.dumese.qi.core.model.NewDownloadRequest
+import com.dumese.qi.core.model.ProxyMode
+import com.dumese.qi.core.model.ProxyRuntimeState
+import com.dumese.qi.core.proxy.ProxyController
+import com.dumese.qi.core.ui.component.ChromePopupMenu
+import com.dumese.qi.core.ui.component.ChromePopupMenuItem
 import com.dumese.qi.core.ui.component.QiEmptyState
+import com.dumese.qi.core.ui.component.chromeCardPosition
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -105,11 +91,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import javax.inject.Inject
-import kotlin.math.roundToInt
 
 @Serializable
 data object DownloadsNavKey : NavKey
@@ -128,12 +110,16 @@ data class DownloadsUiState(
     val completedCount: Int = 0,
     val searchQuery: String = "",
     val isSearching: Boolean = false,
+    val defaultThreads: Int = 4,
+    val isProxyActive: Boolean = false,
     val items: List<DownloadTask> = emptyList(),
 )
 
 @HiltViewModel
 class DownloadsViewModel @Inject constructor(
     private val downloadManager: DownloadManager,
+    userSettingsRepository: UserSettingsRepository,
+    proxyController: ProxyController,
 ) : ViewModel() {
 
     private val showCompleted = MutableStateFlow(false)
@@ -141,32 +127,44 @@ class DownloadsViewModel @Inject constructor(
     private val isSearching = MutableStateFlow(false)
 
     val uiState: StateFlow<DownloadsUiState> = combine(
-        downloadManager.tasks,
-        showCompleted,
-        searchQuery,
-        isSearching,
-    ) { all, completedTab, query, searching ->
-        val active = all.filter { it.isInProgressTab }
-        val completed = all.filter { it.status == DownloadStatus.Completed }
-        val tabItems = if (completedTab) completed else active
-        val filtered = if (searching && query.isNotBlank()) {
-            val q = query.trim().lowercase()
+        combine(downloadManager.tasks, showCompleted, searchQuery, isSearching) { all, completedTab, query, searching ->
+            Tuple(all, completedTab, query, searching)
+        },
+        userSettingsRepository.userSettings,
+        proxyController.status,
+    ) { tuple, settings, proxyStatus ->
+        val active = tuple.all.filter { it.isInProgressTab }
+        val completed = tuple.all.filter { it.status == DownloadStatus.Completed }
+        val tabItems = if (tuple.completedTab) completed else active
+        val filtered = if (tuple.searching && tuple.query.isNotBlank()) {
+            val q = tuple.query.trim().lowercase()
             tabItems.filter { it.fileName.lowercase().contains(q) || it.url.lowercase().contains(q) }
         } else {
             tabItems
         }
+        val proxyActive = proxyStatus.runtimeState == ProxyRuntimeState.Running &&
+            proxyStatus.mode != ProxyMode.Direct
         DownloadsUiState(
-            showCompleted = completedTab,
+            showCompleted = tuple.completedTab,
             activeCount = active.size,
             completedCount = completed.size,
-            searchQuery = query,
-            isSearching = searching,
+            searchQuery = tuple.query,
+            isSearching = tuple.searching,
+            defaultThreads = settings.downloadThreads.coerceIn(1, 16),
+            isProxyActive = proxyActive,
             items = filtered,
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = DownloadsUiState(),
+    )
+
+    private data class Tuple(
+        val all: List<DownloadTask>,
+        val completedTab: Boolean,
+        val query: String,
+        val searching: Boolean,
     )
 
     fun setTab(completed: Boolean) {
@@ -186,13 +184,15 @@ class DownloadsViewModel @Inject constructor(
         searchQuery.value = query
     }
 
-    fun addManualDownload(url: String, threads: Int) {
-        if (url.isBlank()) return
+    fun addManualDownload(url: String, fileName: String, threads: Int) {
+        val cleanUrl = url.trim()
+        if (cleanUrl.isBlank()) return
         viewModelScope.launch {
             downloadManager.enqueue(
                 NewDownloadRequest(
-                    url = url.trim(),
-                    threadCount = threads,
+                    url = cleanUrl,
+                    suggestedFileName = fileName.trim(),
+                    threadCount = threads.coerceIn(1, 16),
                 ),
             )
         }
@@ -203,6 +203,8 @@ class DownloadsViewModel @Inject constructor(
     fun cancel(id: Long) = downloadManager.cancel(id)
     fun retry(id: Long) = downloadManager.retry(id)
     fun delete(id: Long, deleteFile: Boolean) = downloadManager.delete(id, deleteFile)
+    fun deleteMany(ids: Set<Long>, deleteFiles: Boolean) = downloadManager.deleteMany(ids.toList(), deleteFiles)
+    fun clearCompletedRecords() = downloadManager.clearCompleted(sinceTimestamp = 0L)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -215,11 +217,38 @@ internal fun DownloadsRoute(
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    var showAddDialog by remember { mutableStateOf(false) }
-    var deleteCandidate by remember { mutableStateOf<DownloadTask?>(null) }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val searchFocusRequester = remember { FocusRequester() }
 
+    var showAddDialog by remember { mutableStateOf(false) }
+    var showOverflowMenu by remember { mutableStateOf(false) }
+    var deleteCandidate by remember { mutableStateOf<DownloadTask?>(null) }
+    var cancelCandidate by remember { mutableStateOf<DownloadTask?>(null) }
+    var selectedCompletedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var showBatchDeleteDialog by remember { mutableStateOf(false) }
+    var showClearCompletedConfirm by remember { mutableStateOf(false) }
+
+    val inSelectionMode = selectedCompletedIds.isNotEmpty()
     val copiedText = stringResource(R.string.downloads_link_copied)
     val openErrorText = stringResource(R.string.downloads_open_error)
+
+    BackHandler(enabled = inSelectionMode || uiState.isSearching) {
+        when {
+            inSelectionMode -> selectedCompletedIds = emptySet()
+            uiState.isSearching -> viewModel.closeSearch()
+        }
+    }
+
+    LaunchedEffect(uiState.isSearching) {
+        if (uiState.isSearching) {
+            searchFocusRequester.requestFocus()
+            keyboardController?.show()
+        }
+    }
+
+    LaunchedEffect(uiState.showCompleted) {
+        if (!uiState.showCompleted) selectedCompletedIds = emptySet()
+    }
 
     fun openFile(task: DownloadTask) {
         val uriStr = task.destUri ?: return
@@ -229,6 +258,12 @@ internal fun DownloadsRoute(
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         runCatching { context.startActivity(Intent.createChooser(intent, null)) }
+            .onFailure { scope.launch { snackbarHostState.showSnackbar(openErrorText) } }
+    }
+
+    fun openDownloadsFolder() {
+        val intent = Intent(AndroidDownloadManager.ACTION_VIEW_DOWNLOADS)
+        runCatching { context.startActivity(intent) }
             .onFailure { scope.launch { snackbarHostState.showSnackbar(openErrorText) } }
     }
 
@@ -255,6 +290,15 @@ internal fun DownloadsRoute(
         scope.launch { snackbarHostState.showSnackbar(copiedText) }
     }
 
+    fun requestCancel(task: DownloadTask) {
+        if (task.status == DownloadStatus.Merging) return
+        if (task.downloadedBytes > 0L || task.status == DownloadStatus.Paused) {
+            cancelCandidate = task
+        } else {
+            viewModel.cancel(task.id)
+        }
+    }
+
     val pageBackground = MaterialTheme.colorScheme.surfaceContainer
     Scaffold(
         containerColor = pageBackground,
@@ -266,52 +310,139 @@ internal fun DownloadsRoute(
                     scrolledContainerColor = pageBackground,
                 ),
                 title = {
-                    AnimatedContent(
-                        targetState = uiState.isSearching,
-                        transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
-                        label = "downloads_search_title",
-                    ) { searching ->
-                        if (searching) {
-                            TextField(
-                                value = uiState.searchQuery,
-                                onValueChange = viewModel::updateSearchQuery,
-                                placeholder = { Text(stringResource(R.string.downloads_title)) },
-                                singleLine = true,
-                                colors = TextFieldDefaults.colors(
-                                    focusedContainerColor = Color.Transparent,
-                                    unfocusedContainerColor = Color.Transparent,
-                                    focusedIndicatorColor = Color.Transparent,
-                                    unfocusedIndicatorColor = Color.Transparent,
-                                ),
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        } else {
-                            Text(stringResource(R.string.downloads_title))
+                    if (inSelectionMode) {
+                        Text(
+                            text = stringResource(R.string.downloads_selected_count, selectedCompletedIds.size),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    } else {
+                        AnimatedContent(
+                            targetState = uiState.isSearching,
+                            transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
+                            label = "downloads_search_title",
+                        ) { searching ->
+                            if (searching) {
+                                TextField(
+                                    value = uiState.searchQuery,
+                                    onValueChange = viewModel::updateSearchQuery,
+                                    placeholder = { Text(stringResource(R.string.downloads_search_hint)) },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                    keyboardActions = KeyboardActions(onSearch = { keyboardController?.hide() }),
+                                    colors = TextFieldDefaults.colors(
+                                        focusedContainerColor = Color.Transparent,
+                                        unfocusedContainerColor = Color.Transparent,
+                                        focusedIndicatorColor = Color.Transparent,
+                                        unfocusedIndicatorColor = Color.Transparent,
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .focusRequester(searchFocusRequester),
+                                )
+                            } else {
+                                Text(stringResource(R.string.downloads_title))
+                            }
                         }
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = { if (uiState.isSearching) viewModel.closeSearch() else onBack() }) {
+                    IconButton(
+                        onClick = {
+                            when {
+                                inSelectionMode -> selectedCompletedIds = emptySet()
+                                uiState.isSearching -> viewModel.closeSearch()
+                                else -> onBack()
+                            }
+                        },
+                    ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            imageVector = if (inSelectionMode) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = stringResource(R.string.downloads_back),
                         )
                     }
                 },
                 actions = {
-                    if (uiState.isSearching) {
-                        IconButton(onClick = viewModel::closeSearch) {
-                            Icon(Icons.Rounded.Close, contentDescription = null)
+                    when {
+                        inSelectionMode -> {
+                            IconButton(
+                                onClick = {
+                                    val allIds = uiState.items.map { it.id }.toSet()
+                                    selectedCompletedIds = if (selectedCompletedIds.size == allIds.size) emptySet() else allIds
+                                },
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SelectAll,
+                                    contentDescription = stringResource(R.string.downloads_select_all),
+                                )
+                            }
+                            IconButton(onClick = { showBatchDeleteDialog = true }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Delete,
+                                    contentDescription = stringResource(R.string.downloads_delete),
+                                )
+                            }
                         }
-                    } else {
-                        IconButton(onClick = viewModel::startSearch) {
-                            Icon(Icons.Rounded.Search, contentDescription = null)
+                        uiState.isSearching -> {
+                            IconButton(
+                                onClick = {
+                                    if (uiState.searchQuery.isNotEmpty()) {
+                                        viewModel.updateSearchQuery("")
+                                    } else {
+                                        viewModel.closeSearch()
+                                    }
+                                },
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = stringResource(R.string.downloads_close_search),
+                                )
+                            }
                         }
-                        IconButton(onClick = { showAddDialog = true }) {
-                            Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = stringResource(R.string.downloads_add),
-                            )
+                        else -> {
+                            IconButton(onClick = viewModel::startSearch) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = stringResource(R.string.downloads_search),
+                                )
+                            }
+                            IconButton(onClick = { showAddDialog = true }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = stringResource(R.string.downloads_add),
+                                )
+                            }
+                            Box {
+                                IconButton(onClick = { showOverflowMenu = true }) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.MoreVert,
+                                        contentDescription = stringResource(R.string.downloads_more_options),
+                                    )
+                                }
+                                ChromePopupMenu(
+                                    expanded = showOverflowMenu,
+                                    onDismissRequest = { showOverflowMenu = false },
+                                    minWidth = 210.dp,
+                                ) {
+                                    ChromePopupMenuItem(
+                                        text = stringResource(R.string.downloads_open_folder),
+                                        leadingIcon = Icons.Rounded.FolderOpen,
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            openDownloadsFolder()
+                                        },
+                                    )
+                                    ChromePopupMenuItem(
+                                        text = stringResource(R.string.downloads_clear_completed),
+                                        leadingIcon = Icons.Rounded.DeleteSweep,
+                                        enabled = uiState.completedCount > 0,
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            showClearCompletedConfirm = true
+                                        },
+                                    )
+                                }
+                            }
                         }
                     }
                 },
@@ -321,7 +452,8 @@ internal fun DownloadsRoute(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
+                .padding(innerPadding)
+                .imePadding(),
         ) {
             Row(
                 modifier = Modifier
@@ -337,20 +469,31 @@ internal fun DownloadsRoute(
                 FilterChip(
                     selected = uiState.showCompleted,
                     onClick = { viewModel.setTab(true) },
-                    label = { Text(stringResource(R.string.downloads_tab_completed)) },
+                    label = {
+                        Text(
+                            if (uiState.completedCount > 0) {
+                                stringResource(R.string.downloads_tab_completed_count, uiState.completedCount)
+                            } else {
+                                stringResource(R.string.downloads_tab_completed)
+                            },
+                        )
+                    },
                 )
             }
 
+            // 仅绑定布尔 Tab 状态，避免下载进度每秒更新触发 AnimatedContent 过渡状态重建
             AnimatedContent(
-                targetState = uiState.showCompleted to uiState.items,
+                targetState = uiState.showCompleted,
                 transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(130)) },
-                contentKey = { it.first },
                 modifier = Modifier.fillMaxSize(),
                 label = "downloads_tab_content",
-            ) { (showCompleted, itemsSnapshot) ->
+            ) { showCompletedTab ->
+                val itemsSnapshot = uiState.items
                 if (itemsSnapshot.isEmpty()) {
                     QiEmptyState(
-                        title = if (showCompleted) {
+                        title = if (uiState.isSearching) {
+                            stringResource(R.string.downloads_no_results)
+                        } else if (showCompletedTab) {
                             stringResource(R.string.downloads_empty_completed)
                         } else {
                             stringResource(R.string.downloads_empty_active)
@@ -365,11 +508,32 @@ internal fun DownloadsRoute(
                         itemsIndexed(items = itemsSnapshot, key = { _, task -> task.id }) { idx, task ->
                             val position = chromeCardPosition(idx, itemsSnapshot.size)
                             Box(modifier = Modifier.animateItem()) {
-                                if (showCompleted) {
+                                if (showCompletedTab) {
+                                    val isSelected = task.id in selectedCompletedIds
                                     CompletedDownloadCard(
                                         position = position,
                                         task = task,
-                                        onOpen = { openFile(task) },
+                                        isSelected = isSelected,
+                                        inSelectionMode = inSelectionMode,
+                                        onOpen = {
+                                            if (inSelectionMode) {
+                                                selectedCompletedIds = if (isSelected) {
+                                                    selectedCompletedIds - task.id
+                                                } else {
+                                                    selectedCompletedIds + task.id
+                                                }
+                                            } else {
+                                                openFile(task)
+                                            }
+                                        },
+                                        onLongClick = {
+                                            selectedCompletedIds = if (isSelected) {
+                                                selectedCompletedIds - task.id
+                                            } else {
+                                                selectedCompletedIds + task.id
+                                            }
+                                        },
+                                        onOpenFolder = { openDownloadsFolder() },
                                         onShare = { shareFile(task) },
                                         onCopyUrl = { copyUrl(task.url) },
                                         onDelete = { deleteCandidate = task },
@@ -381,7 +545,7 @@ internal fun DownloadsRoute(
                                         onPause = { viewModel.pause(task.id) },
                                         onResume = { viewModel.resume(task.id) },
                                         onRetry = { viewModel.retry(task.id) },
-                                        onCancel = { viewModel.cancel(task.id) },
+                                        onCancel = { requestCancel(task) },
                                         onCopyUrl = { copyUrl(task.url) },
                                     )
                                 }
@@ -394,349 +558,58 @@ internal fun DownloadsRoute(
     }
 
     if (showAddDialog) {
-        var url by remember { mutableStateOf("") }
-        var threads by remember { mutableIntStateOf(4) }
-        AlertDialog(
-            onDismissRequest = { showAddDialog = false },
-            title = { Text(stringResource(R.string.downloads_add)) },
-            text = {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    OutlinedTextField(
-                        value = url,
-                        onValueChange = { url = it },
-                        label = { Text(stringResource(R.string.downloads_url_hint)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Text(
-                        text = stringResource(R.string.downloads_threads, threads),
-                        modifier = Modifier.padding(top = 12.dp),
-                    )
-                    Slider(
-                        value = threads.toFloat(),
-                        onValueChange = { threads = it.roundToInt().coerceIn(1, 16) },
-                        valueRange = 1f..16f,
-                        steps = 14,
-                    )
-                }
+        AddDownloadDialog(
+            defaultThreads = uiState.defaultThreads,
+            isProxyActive = uiState.isProxyActive,
+            onConfirm = { url, fileName, threads ->
+                viewModel.addManualDownload(url, fileName, threads)
+                showAddDialog = false
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.addManualDownload(url, threads)
-                        showAddDialog = false
-                    },
-                    enabled = url.trim().startsWith("http://") || url.trim().startsWith("https://"),
-                ) {
-                    Text(stringResource(R.string.downloads_start))
-                }
+            onDismiss = { showAddDialog = false },
+        )
+    }
+
+    cancelCandidate?.let { task ->
+        CancelDownloadDialog(
+            task = task,
+            onConfirm = {
+                viewModel.cancel(task.id)
+                cancelCandidate = null
             },
-            dismissButton = {
-                TextButton(onClick = { showAddDialog = false }) {
-                    Text(stringResource(R.string.downloads_cancel))
-                }
-            },
+            onDismiss = { cancelCandidate = null },
         )
     }
 
     deleteCandidate?.let { task ->
-        var alsoDeleteFile by remember { mutableStateOf(false) }
-        AlertDialog(
-            onDismissRequest = { deleteCandidate = null },
-            title = { Text(stringResource(R.string.downloads_delete_title)) },
-            text = {
-                Column {
-                    Text(task.fileName)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { alsoDeleteFile = !alsoDeleteFile }
-                            .padding(top = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Checkbox(
-                            checked = alsoDeleteFile,
-                            onCheckedChange = { alsoDeleteFile = it },
-                        )
-                        Text(
-                            text = stringResource(R.string.downloads_also_delete_file),
-                            modifier = Modifier.padding(start = 6.dp),
-                        )
-                    }
-                }
+        DeleteDownloadDialog(
+            task = task,
+            onConfirm = { alsoDeleteFile ->
+                viewModel.delete(task.id, alsoDeleteFile)
+                deleteCandidate = null
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.delete(task.id, alsoDeleteFile)
-                        deleteCandidate = null
-                    },
-                ) {
-                    Text(stringResource(R.string.downloads_delete))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { deleteCandidate = null }) {
-                    Text(stringResource(R.string.downloads_cancel))
-                }
-            },
+            onDismiss = { deleteCandidate = null },
         )
     }
-}
 
-@Composable
-private fun ActiveDownloadCard(
-    position: ChromeCardPosition,
-    task: DownloadTask,
-    onPause: () -> Unit,
-    onResume: () -> Unit,
-    onRetry: () -> Unit,
-    onCancel: () -> Unit,
-    onCopyUrl: () -> Unit,
-) {
-    val shape = chromeCardShape(position)
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        shape = shape,
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .background(
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            shape = RoundedCornerShape(10.dp),
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Description,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                Spacer(modifier = Modifier.width(14.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = task.fileName,
-                        style = MaterialTheme.typography.bodyLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    if (task.totalBytes > 0L) {
-                        LinearProgressIndicator(
-                            progress = { task.progressFraction },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    } else {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    val statusLabel = when (task.status) {
-                        DownloadStatus.Queued -> stringResource(R.string.downloads_status_queued)
-                        DownloadStatus.Running -> stringResource(R.string.downloads_status_running)
-                        DownloadStatus.Paused -> stringResource(R.string.downloads_status_paused)
-                        DownloadStatus.Merging -> stringResource(R.string.downloads_status_merging)
-                        DownloadStatus.Failed -> stringResource(R.string.downloads_status_failed)
-                        else -> task.status.name
-                    }
-                    val meta = buildString {
-                        append(statusLabel)
-                        if (task.speedBytesPerSec > 0L) {
-                            append(" · ${formatBytes(task.speedBytesPerSec)}/s")
-                        }
-                        append(" · ${formatBytes(task.downloadedBytes)}")
-                        if (task.totalBytes > 0L) {
-                            append(" / ${formatBytes(task.totalBytes)}")
-                        }
-                        if (task.speedBytesPerSec > 0L && task.totalBytes > task.downloadedBytes) {
-                            val etaSec = (task.totalBytes - task.downloadedBytes) / task.speedBytesPerSec
-                            append(" · ${formatEta(etaSec)}")
-                        }
-                    }
-                    Text(
-                        text = meta,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                when (task.status) {
-                    DownloadStatus.Running, DownloadStatus.Queued -> IconButton(onClick = onPause) {
-                        Icon(
-                            imageVector = Icons.Rounded.Pause,
-                            contentDescription = stringResource(R.string.downloads_pause),
-                        )
-                    }
-                    DownloadStatus.Paused -> IconButton(onClick = onResume) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = stringResource(R.string.downloads_resume),
-                        )
-                    }
-                    DownloadStatus.Failed -> IconButton(onClick = onRetry) {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = stringResource(R.string.downloads_retry),
-                        )
-                    }
-                    else -> Unit
-                }
-                IconButton(onClick = onCancel) {
-                    Icon(
-                        imageVector = Icons.Rounded.Cancel,
-                        contentDescription = stringResource(R.string.downloads_cancel),
-                    )
-                }
-            }
-            if (!task.error.isNullOrBlank() && task.status == DownloadStatus.Failed) {
-                Text(
-                    text = task.error.orEmpty(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(start = 54.dp, end = 12.dp, top = 4.dp),
-                )
-            }
-            if (!task.supportsRange && task.status == DownloadStatus.Running) {
-                AssistChip(
-                    onClick = onCopyUrl,
-                    label = { Text(stringResource(R.string.downloads_non_resumable)) },
-                    modifier = Modifier.padding(start = 54.dp, top = 6.dp),
-                )
-            }
-        }
+    if (showBatchDeleteDialog) {
+        BatchDeleteDownloadsDialog(
+            count = selectedCompletedIds.size,
+            onConfirm = { alsoDeleteFile ->
+                viewModel.deleteMany(selectedCompletedIds, alsoDeleteFile)
+                selectedCompletedIds = emptySet()
+                showBatchDeleteDialog = false
+            },
+            onDismiss = { showBatchDeleteDialog = false },
+        )
     }
-}
 
-@Composable
-private fun CompletedDownloadCard(
-    position: ChromeCardPosition,
-    task: DownloadTask,
-    onOpen: () -> Unit,
-    onShare: () -> Unit,
-    onCopyUrl: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    val dateFormat = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()) }
-    var showMenu by remember { mutableStateOf(false) }
-    val shape = chromeCardShape(position)
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .clip(shape)
-            .clickable(onClick = onOpen),
-        shape = shape,
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .background(
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        shape = RoundedCornerShape(10.dp),
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Description,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-            Spacer(modifier = Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = task.fileName,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                val meta = buildString {
-                    append(formatBytes(if (task.totalBytes > 0L) task.totalBytes else task.downloadedBytes))
-                    task.completedAt?.let {
-                        append(" · ${dateFormat.format(Date(it))}")
-                    }
-                }
-                Text(
-                    text = meta,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Box {
-                IconButton(onClick = { showMenu = true }) {
-                    Icon(
-                        imageVector = Icons.Rounded.MoreVert,
-                        contentDescription = stringResource(R.string.downloads_title),
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                ChromePopupMenu(
-                    expanded = showMenu,
-                    onDismissRequest = { showMenu = false },
-                    minWidth = 180.dp,
-                ) {
-                    ChromePopupMenuItem(
-                        text = stringResource(R.string.downloads_share),
-                        leadingIcon = Icons.Rounded.Share,
-                        onClick = {
-                            showMenu = false
-                            onShare()
-                        },
-                    )
-                    ChromePopupMenuItem(
-                        text = stringResource(R.string.downloads_copy_link),
-                        leadingIcon = Icons.Rounded.ContentCopy,
-                        onClick = {
-                            showMenu = false
-                            onCopyUrl()
-                        },
-                    )
-                    ChromePopupMenuItem(
-                        text = stringResource(R.string.downloads_delete),
-                        leadingIcon = Icons.Rounded.Delete,
-                        onClick = {
-                            showMenu = false
-                            onDelete()
-                        },
-                    )
-                }
-            }
-        }
+    if (showClearCompletedConfirm) {
+        ClearCompletedConfirmDialog(
+            onConfirm = {
+                viewModel.clearCompletedRecords()
+                showClearCompletedConfirm = false
+            },
+            onDismiss = { showClearCompletedConfirm = false },
+        )
     }
-}
-
-private fun formatBytes(bytes: Long): String = when {
-    bytes >= 1024L * 1024L * 1024L -> "%.2f GB".format(bytes / (1024f * 1024f * 1024f))
-    bytes >= 1024L * 1024L -> "%.1f MB".format(bytes / (1024f * 1024f))
-    bytes >= 1024L -> "%.0f KB".format(bytes / 1024f)
-    else -> "$bytes B"
-}
-
-private fun formatEta(seconds: Long): String = when {
-    seconds >= 3600L -> "${seconds / 3600L}h ${(seconds % 3600L) / 60L}m"
-    seconds >= 60L -> "${seconds / 60L}m ${seconds % 60L}s"
-    else -> "${seconds}s"
 }

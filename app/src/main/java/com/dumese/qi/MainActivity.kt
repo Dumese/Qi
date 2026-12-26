@@ -1,7 +1,10 @@
 package com.dumese.qi
 
+import android.app.SearchManager
 import android.content.ComponentCallbacks2
+import android.content.Intent
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
@@ -73,8 +76,12 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
 import com.dumese.qi.core.browser.TabManager
+import com.dumese.qi.core.common.url.UrlResolver
+import com.dumese.qi.core.data.repository.SearchEngineRepository
 import com.dumese.qi.core.data.repository.UserSettingsRepository
 import com.dumese.qi.core.designsystem.theme.QiTheme
+import com.dumese.qi.core.download.DownloadService
+import com.dumese.qi.core.model.SearchEngine
 import com.dumese.qi.core.model.ThemeMode
 import com.dumese.qi.core.model.UserSettings
 import com.dumese.qi.feature.bookmarks.BookmarksNavKey
@@ -99,8 +106,19 @@ import com.dumese.qi.feature.sniffer.SnifferNavKey
 import com.dumese.qi.feature.sniffer.snifferEntries
 import com.dumese.qi.feature.tabs.TabsNavKey
 import com.dumese.qi.feature.tabs.tabsEntries
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import androidx.lifecycle.lifecycleScope
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
+
+private sealed interface PendingAppIntent {
+    data class OpenUrl(val url: String) : PendingAppIntent
+    data class SearchQuery(val query: String) : PendingAppIntent
+    data object OpenDownloads : PendingAppIntent
+}
 
 @AndroidEntryPoint
 class MainActivity : AppCompatActivity() {
@@ -111,19 +129,99 @@ class MainActivity : AppCompatActivity() {
     @Inject
     lateinit var userSettingsRepository: UserSettingsRepository
 
+    @Inject
+    lateinit var searchEngineRepository: SearchEngineRepository
+
+    private val pendingIntentEvent = MutableStateFlow<PendingAppIntent?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) {
+            dispatchExternalIntent(intent)
+        }
         setContent {
             val settings by userSettingsRepository.userSettings
                 .collectAsStateWithLifecycle(initialValue = UserSettings())
+            val activeTab by tabManager.activeTabState.collectAsStateWithLifecycle()
+            val pendingIntent by pendingIntentEvent.collectAsStateWithLifecycle()
             val darkTheme = when (settings.themeMode) {
                 ThemeMode.System -> isSystemInDarkTheme()
                 ThemeMode.Light -> false
                 ThemeMode.Dark -> true
             }
+            // 在整个单 Activity 导航栈维度维护 FLAG_SECURE，避免无痕跳转嗅探/播放器时失防截屏
+            val shouldSecureWindow = activeTab.isIncognito && settings.incognitoSecureFlag
+            LaunchedEffect(shouldSecureWindow) {
+                if (shouldSecureWindow) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                }
+            }
             QiTheme(darkTheme = darkTheme, dynamicColor = settings.dynamicColor) {
-                QiApp(tabManager = tabManager)
+                QiApp(
+                    tabManager = tabManager,
+                    pendingIntent = pendingIntent,
+                    onConsumePendingIntent = { pendingIntentEvent.value = null },
+                )
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        dispatchExternalIntent(intent)
+    }
+
+    private fun dispatchExternalIntent(intent: Intent?) {
+        if (intent == null) return
+        if (intent.getBooleanExtra(DownloadService.EXTRA_OPEN_DOWNLOADS, false)) {
+            pendingIntentEvent.value = PendingAppIntent.OpenDownloads
+            return
+        }
+        when (intent.action) {
+            Intent.ACTION_VIEW -> {
+                val url = intent.dataString?.trim().orEmpty()
+                if (UrlResolver.isHttpOrHttpsUrl(url)) {
+                    pendingIntentEvent.value = PendingAppIntent.OpenUrl(url)
+                }
+            }
+            Intent.ACTION_WEB_SEARCH -> {
+                val query = intent.getStringExtra(SearchManager.QUERY)?.trim()
+                    ?: intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()
+                    ?: return
+                if (query.isNotEmpty()) {
+                    pendingIntentEvent.value = PendingAppIntent.SearchQuery(query)
+                }
+            }
+            Intent.ACTION_SEND -> {
+                if (intent.type?.startsWith("text/") != true) return
+                val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
+                if (text.isEmpty()) return
+                val urlMatch = SHARED_URL_REGEX.find(text)?.value
+                if (urlMatch != null && UrlResolver.isHttpOrHttpsUrl(urlMatch)) {
+                    pendingIntentEvent.value = PendingAppIntent.OpenUrl(urlMatch)
+                } else {
+                    pendingIntentEvent.value = PendingAppIntent.SearchQuery(text)
+                }
+            }
+        }
+    }
+
+    private fun openExternalSearch(query: String) {
+        lifecycleScope.launch {
+            val settings = userSettingsRepository.userSettings.first()
+            val engines = searchEngineRepository.getAll()
+            val engine = engines.firstOrNull { it.id == settings.searchEngineId }
+                ?: SearchEngine.defaultForLocale()
+            val current = tabManager.activeTabState.value
+            if (!current.isIncognito && current.isNewTab) {
+                tabManager.loadInput(query, engine)
+            } else {
+                tabManager.createTab(isIncognito = false, select = true)
+                tabManager.loadInput(query, engine)
             }
         }
     }
@@ -147,16 +245,58 @@ class MainActivity : AppCompatActivity() {
             tabManager.onTrimMemory()
         }
     }
+
+    companion object {
+        private val SHARED_URL_REGEX = Regex("https?://[^\\s<>\"']+", RegexOption.IGNORE_CASE)
+    }
+
+    internal fun handlePendingSearch(query: String) {
+        openExternalSearch(query)
+    }
 }
 
 @Composable
-private fun QiApp(tabManager: TabManager) {
+private fun QiApp(
+    tabManager: TabManager,
+    pendingIntent: PendingAppIntent?,
+    onConsumePendingIntent: () -> Unit,
+) {
     val backStack = rememberNavBackStack(BrowserNavKey)
     val tabTransition = remember { TabSwitcherTransitionController() }
     val popBack: () -> Unit = {
         if (backStack.size > 1) {
             backStack.removeLastOrNull()
         }
+    }
+    val context = androidx.compose.ui.platform.LocalContext.current
+
+    LaunchedEffect(pendingIntent) {
+        val event = pendingIntent ?: return@LaunchedEffect
+        when (event) {
+            is PendingAppIntent.OpenUrl -> {
+                while (backStack.size > 1) {
+                    backStack.removeLastOrNull()
+                }
+                val current = tabManager.activeTabState.value
+                if (!current.isIncognito && current.isNewTab) {
+                    tabManager.loadUrl(event.url)
+                } else {
+                    tabManager.createTab(url = event.url, isIncognito = false, select = true)
+                }
+            }
+            is PendingAppIntent.SearchQuery -> {
+                while (backStack.size > 1) {
+                    backStack.removeLastOrNull()
+                }
+                (context as? MainActivity)?.handlePendingSearch(event.query)
+            }
+            PendingAppIntent.OpenDownloads -> {
+                if (backStack.lastOrNull() != DownloadsNavKey) {
+                    backStack.add(DownloadsNavKey)
+                }
+            }
+        }
+        onConsumePendingIntent()
     }
 
     CompositionLocalProvider(LocalTabSwitcherTransition provides tabTransition) {
@@ -256,14 +396,20 @@ private fun QiApp(tabManager: TabManager) {
                     tabManager.loadUrl(url)
                     popBack()
                 },
+                onOpenUrlInNewTab = { url, incognito ->
+                    tabManager.createTab(url = url, isIncognito = incognito, select = true)
+                    while (backStack.size > 1) {
+                        backStack.removeLastOrNull()
+                    }
+                },
             )
             downloadsEntries(
                 onBack = popBack,
             )
             snifferEntries(
                 onBack = popBack,
-                onOpenPlayer = { url, referer, title ->
-                    backStack.add(PlayerNavKey(url = url, referer = referer, title = title))
+                onOpenPlayer = { playerKey ->
+                    backStack.add(playerKey)
                 },
                 onOpenDownloads = { backStack.add(DownloadsNavKey) },
             )

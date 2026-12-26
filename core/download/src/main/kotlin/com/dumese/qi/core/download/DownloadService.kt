@@ -146,6 +146,19 @@ class DownloadService : Service() {
         }
     }
 
+    private fun createOpenDownloadsIntent(requestCode: Int): PendingIntent? {
+        val launchIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
+            addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            putExtra(EXTRA_OPEN_DOWNLOADS, true)
+        } ?: return null
+        return PendingIntent.getActivity(
+            this,
+            requestCode,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
     private fun buildNotification(
         activeCount: Int,
         singleTaskId: Long?,
@@ -163,6 +176,7 @@ class DownloadService : Service() {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setProgress(100, progressPercent.coerceAtLeast(0), progressPercent < 0)
+        createOpenDownloadsIntent(NOTIFICATION_ID)?.let { builder.setContentIntent(it) }
 
         if (singleTaskId != null) {
             val pauseIntent = Intent(this, DownloadService::class.java).apply {
@@ -211,13 +225,15 @@ class DownloadService : Service() {
 
     private fun postCompletedNotification(taskId: Long, fileName: String) {
         val nm = getSystemService(NotificationManager::class.java) ?: return
-        val notif = NotificationCompat.Builder(this, COMPLETED_CHANNEL_ID)
+        val notifBuilder = NotificationCompat.Builder(this, COMPLETED_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
             .setContentTitle(getString(R.string.download_notif_completed_title))
             .setContentText(fileName)
             .setAutoCancel(true)
-            .build()
-        runCatching { nm.notify(COMPLETED_NOTIFICATION_BASE + taskId.toInt(), notif) }
+        createOpenDownloadsIntent(COMPLETED_NOTIFICATION_BASE + taskId.toInt())?.let {
+            notifBuilder.setContentIntent(it)
+        }
+        runCatching { nm.notify(COMPLETED_NOTIFICATION_BASE + taskId.toInt(), notifBuilder.build()) }
     }
 
     private fun formatSpeed(bytesPerSec: Long): String = when {
@@ -236,5 +252,6 @@ class DownloadService : Service() {
         const val ACTION_RESUME_TASK = "com.dumese.qi.action.RESUME_DOWNLOAD_TASK"
         const val ACTION_CANCEL_TASK = "com.dumese.qi.action.CANCEL_DOWNLOAD_TASK"
         const val EXTRA_TASK_ID = "extra_task_id"
+        const val EXTRA_OPEN_DOWNLOADS = "com.dumese.qi.extra.OPEN_DOWNLOADS"
     }
 }

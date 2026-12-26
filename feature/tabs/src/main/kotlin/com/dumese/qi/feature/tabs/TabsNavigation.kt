@@ -1,82 +1,44 @@
 package com.dumese.qi.feature.tabs
 
-import androidx.activity.compose.BackHandler
 import android.app.Activity
 import android.graphics.Bitmap
 import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.unit.IntOffset
-import com.dumese.qi.core.ui.component.ChromePopupMenu
-import com.dumese.qi.core.ui.component.ChromePopupMenuItem
-import com.dumese.qi.core.ui.motion.LocalTabSwitcherTransition
-import com.dumese.qi.core.ui.motion.TabTransitionSpec
-import com.dumese.qi.core.ui.motion.estimateTabCardRect
-import kotlin.math.roundToInt
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -84,11 +46,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -101,6 +66,9 @@ import com.dumese.qi.core.browser.TabState
 import com.dumese.qi.core.common.url.UrlResolver
 import com.dumese.qi.core.designsystem.theme.QiTheme
 import com.dumese.qi.core.ui.component.QiEmptyState
+import com.dumese.qi.core.ui.motion.LocalTabSwitcherTransition
+import com.dumese.qi.core.ui.motion.TabTransitionSpec
+import com.dumese.qi.core.ui.motion.estimateTabCardRect
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -213,6 +181,7 @@ internal fun TabsRoute(
     val newTabLabel = stringResource(R.string.tabs_new_tab)
     val incognitoNewTabLabel = stringResource(R.string.tabs_incognito_new_tab)
     var showOverflowMenu by remember { mutableStateOf(false) }
+    var showCloseAllConfirm by remember { mutableStateOf(false) }
     var plusButtonRect by remember { mutableStateOf<Rect?>(null) }
     val closingTabProgress = remember { mutableStateMapOf<String, Animatable<Float, *>>() }
     val pagerState = rememberPagerState(
@@ -366,207 +335,27 @@ internal fun TabsRoute(
         Scaffold(
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
-                // Classic Chrome Android tab switcher top bar: [ + | (N) Incognito pill | ⋮ ]
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding(),
-                ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(56.dp)
-                                .padding(start = 12.dp, end = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            // Chrome 145 filled rounded-square New Tab button on top-left
-                            Surface(
-                                onClick = { launchExpandNewTabFromPlus(uiState.showIncognito) },
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .onGloballyPositioned { plusButtonRect = it.boundsInRoot() },
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Add,
-                                        contentDescription = stringResource(R.string.tabs_new_tab),
-                                        tint = MaterialTheme.colorScheme.onPrimary,
-                                        modifier = Modifier.size(22.dp),
-                                    )
-                                }
-                            }
-
-                            // Chrome-style centered tab/incognito pill switcher with sliding thumb
-                            val pillWidth = 56.dp
-                            val thumbOffsetPx = with(density) {
-                                ((pagerState.currentPage + pagerState.currentPageOffsetFraction) * pillWidth.toPx())
-                                    .coerceIn(0f, pillWidth.toPx())
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(20.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            ) {
-                                Box(modifier = Modifier.padding(3.dp)) {
-                                    Box(
-                                        modifier = Modifier
-                                            .offset { IntOffset(thumbOffsetPx.roundToInt(), 0) }
-                                            .width(pillWidth)
-                                            .height(34.dp)
-                                            .background(
-                                                color = MaterialTheme.colorScheme.surface,
-                                                shape = RoundedCornerShape(17.dp),
-                                            ),
-                                    )
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        val normalSelected = !uiState.showIncognito
-                                        Box(
-                                            modifier = Modifier
-                                                .width(pillWidth)
-                                                .height(34.dp)
-                                                .clip(RoundedCornerShape(17.dp))
-                                                .clickable {
-                                                    scope.launch {
-                                                        pagerState.animateScrollToPage(
-                                                            0,
-                                                            animationSpec = tween(240, easing = FastOutSlowInEasing),
-                                                        )
-                                                    }
-                                                },
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(20.dp)
-                                                    .border(
-                                                        width = 1.8.dp,
-                                                        color = if (normalSelected) {
-                                                            MaterialTheme.colorScheme.primary
-                                                        } else {
-                                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                                        },
-                                                        shape = RoundedCornerShape(5.dp),
-                                                    ),
-                                                contentAlignment = Alignment.Center,
-                                            ) {
-                                                Text(
-                                                    text = uiState.normalCount.coerceAtMost(99).toString(),
-                                                    style = MaterialTheme.typography.labelSmall.copy(
-                                                        fontWeight = FontWeight.Bold,
-                                                    ),
-                                                    color = if (normalSelected) {
-                                                        MaterialTheme.colorScheme.primary
-                                                    } else {
-                                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                                    },
-                                                )
-                                            }
-                                        }
-                                        val incogSelected = uiState.showIncognito
-                                        Row(
-                                            modifier = Modifier
-                                                .width(pillWidth)
-                                                .height(34.dp)
-                                                .clip(RoundedCornerShape(17.dp))
-                                                .clickable {
-                                                    scope.launch {
-                                                        pagerState.animateScrollToPage(
-                                                            1,
-                                                            animationSpec = tween(240, easing = FastOutSlowInEasing),
-                                                        )
-                                                    }
-                                                },
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.VisibilityOff,
-                                                contentDescription = stringResource(
-                                                    R.string.tabs_incognito_count,
-                                                    uiState.incognitoCount,
-                                                ),
-                                                tint = if (incogSelected) {
-                                                    MaterialTheme.colorScheme.primary
-                                                } else {
-                                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                                },
-                                                modifier = Modifier.size(18.dp),
-                                            )
-                                            if (uiState.incognitoCount > 0) {
-                                                Text(
-                                                    text = uiState.incognitoCount.coerceAtMost(99).toString(),
-                                                    style = MaterialTheme.typography.labelSmall.copy(
-                                                        fontWeight = FontWeight.Bold,
-                                                    ),
-                                                    color = if (incogSelected) {
-                                                        MaterialTheme.colorScheme.primary
-                                                    } else {
-                                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                                    },
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            Box {
-                                IconButton(onClick = { showOverflowMenu = true }) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.MoreVert,
-                                        contentDescription = stringResource(R.string.tabs_close_all),
-                                        tint = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                }
-                                ChromePopupMenu(
-                                    expanded = showOverflowMenu,
-                                    onDismissRequest = { showOverflowMenu = false },
-                                    minWidth = 220.dp,
-                                ) {
-                                    ChromePopupMenuItem(
-                                        text = stringResource(R.string.tabs_new_tab),
-                                        leadingIcon = Icons.Rounded.Add,
-                                        onClick = {
-                                            showOverflowMenu = false
-                                            viewModel.setSection(false)
-                                            launchExpandNewTabFromPlus(isIncognito = false)
-                                        },
-                                    )
-                                    ChromePopupMenuItem(
-                                        text = stringResource(R.string.tabs_incognito_new_tab),
-                                        leadingIcon = Icons.Rounded.VisibilityOff,
-                                        onClick = {
-                                            showOverflowMenu = false
-                                            viewModel.setSection(true)
-                                            launchExpandNewTabFromPlus(isIncognito = true)
-                                        },
-                                    )
-                                    ChromePopupMenuItem(
-                                        text = stringResource(R.string.tabs_close_all),
-                                        leadingIcon = Icons.Rounded.DeleteSweep,
-                                        enabled = uiState.items.isNotEmpty(),
-                                        onClick = {
-                                            showOverflowMenu = false
-                                            viewModel.closeAllCurrentSection()
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                        if (uiState.showIncognito && uiState.incognitoIsolationLimited) {
-                            Text(
-                                text = stringResource(R.string.tabs_incognito_limited_hint),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                TabsTopBar(
+                    uiState = uiState,
+                    pagerState = pagerState,
+                    showOverflowMenu = showOverflowMenu,
+                    onShowOverflowMenuChange = { showOverflowMenu = it },
+                    onPlusButtonPositioned = { plusButtonRect = it },
+                    onNewTabClick = { isIncognito -> launchExpandNewTabFromPlus(isIncognito) },
+                    onNewTabFromMenu = { isIncognito ->
+                        viewModel.setSection(isIncognito)
+                        launchExpandNewTabFromPlus(isIncognito)
+                    },
+                    onSelectPage = { page ->
+                        scope.launch {
+                            pagerState.animateScrollToPage(
+                                page = page,
+                                animationSpec = tween(240, easing = FastOutSlowInEasing),
                             )
                         }
-                    }
-                }
+                    },
+                    onRequestCloseAll = { showCloseAllConfirm = true },
+                )
             },
         ) { innerPadding ->
             HorizontalPager(
@@ -593,7 +382,7 @@ internal fun TabsRoute(
                     )
                 } else {
                     LazyVerticalGrid(
-                        columns = GridCells.Fixed(2),
+                        columns = GridCells.Adaptive(minSize = 160.dp),
                         contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -631,7 +420,25 @@ internal fun TabsRoute(
                                     var measuredRect by remember(tab.id) { mutableStateOf<Rect?>(null) }
                                     SwipeToDismissBox(
                                         state = dismissState,
-                                        backgroundContent = {},
+                                        backgroundContent = {
+                                            val isDragging = dismissState.targetValue != SwipeToDismissBoxValue.Settled
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .clip(RoundedCornerShape(16.dp))
+                                                    .background(
+                                                        if (isDragging) MaterialTheme.colorScheme.errorContainer
+                                                        else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                    ),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Close,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                                                )
+                                            }
+                                        },
                                         modifier = Modifier
                                             .animateItem()
                                             .onGloballyPositioned { coords ->
@@ -667,119 +474,17 @@ internal fun TabsRoute(
                 }
             }
         }
-    }
-}
 
-@Composable
-private fun TabCard(
-    tab: TabState,
-    isActive: Boolean,
-    thumbnail: Bitmap?,
-    onClick: () -> Unit,
-    onClose: () -> Unit,
-) {
-    val borderColor = if (isActive) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.outlineVariant
-    }
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .aspectRatio(0.75f)
-            .clip(RoundedCornerShape(16.dp))
-            .border(
-                width = if (isActive) 2.5.dp else 1.dp,
-                color = borderColor,
-                shape = RoundedCornerShape(16.dp),
+        if (showCloseAllConfirm) {
+            CloseAllTabsDialog(
+                isIncognito = uiState.showIncognito,
+                count = uiState.items.size,
+                onConfirm = {
+                    showCloseAllConfirm = false
+                    viewModel.closeAllCurrentSection()
+                },
+                onDismiss = { showCloseAllConfirm = false },
             )
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            val headerBg = if (isActive) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerHighest
-            }
-            val headerContent = if (isActive) {
-                MaterialTheme.colorScheme.onPrimary
-            } else {
-                MaterialTheme.colorScheme.onSurface
-            }
-            val headerSubtle = if (isActive) {
-                MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.9f)
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(36.dp)
-                    .background(headerBg)
-                    .padding(start = 10.dp, end = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = if (tab.isIncognito) {
-                        Icons.Rounded.VisibilityOff
-                    } else {
-                        Icons.Rounded.Public
-                    },
-                    contentDescription = null,
-                    modifier = Modifier.size(15.dp),
-                    tint = headerSubtle,
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                val label = when {
-                    tab.title.isNotBlank() -> tab.title
-                    tab.url.isNotBlank() -> UrlResolver.extractHost(tab.url)
-                    tab.isIncognito -> stringResource(R.string.tabs_incognito_new_tab)
-                    else -> stringResource(R.string.tabs_new_tab)
-                }
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = headerContent,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton(
-                    onClick = onClose,
-                    modifier = Modifier.size(32.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = stringResource(R.string.tabs_close),
-                        modifier = Modifier.size(16.dp),
-                        tint = headerSubtle,
-                    )
-                }
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.surface),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (thumbnail != null) {
-                    Image(
-                        bitmap = thumbnail.asImageBitmap(),
-                        contentDescription = null,
-                        contentScale = ContentScale.FillWidth,
-                        alignment = Alignment.TopCenter,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                } else {
-                    Text(
-                        text = if (tab.isIncognito) "Qi" else "Qi",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
-                    )
-                }
-            }
         }
     }
 }

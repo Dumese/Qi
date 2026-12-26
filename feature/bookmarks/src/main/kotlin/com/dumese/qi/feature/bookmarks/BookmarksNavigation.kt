@@ -1,84 +1,83 @@
 package com.dumese.qi.feature.bookmarks
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.Surface
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.ui.draw.clip
-import com.dumese.qi.core.ui.component.ChromePopupMenu
-import com.dumese.qi.core.ui.component.ChromePopupMenuItem
-import com.dumese.qi.core.ui.component.chromeCardPosition
-import com.dumese.qi.core.ui.component.chromeCardShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
+import com.dumese.qi.core.common.url.ResolvedInput
+import com.dumese.qi.core.common.url.UrlResolver
 import com.dumese.qi.core.data.repository.BookmarkRepository
 import com.dumese.qi.core.model.Bookmark
+import com.dumese.qi.core.ui.component.ChromePopupMenu
+import com.dumese.qi.core.ui.component.ChromePopupMenuItem
 import com.dumese.qi.core.ui.component.QiEmptyState
+import com.dumese.qi.core.ui.component.chromeCardPosition
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -105,13 +104,16 @@ fun EntryProviderScope<NavKey>.bookmarksEntries(
 }
 
 data class FolderCrumb(
-    val id: Long?,
+    val id: Long,
     val title: String,
 )
 
 data class BookmarksUiState(
+    val currentParentId: Long? = null,
     val breadcrumbs: List<FolderCrumb> = emptyList(),
     val items: List<Bookmark> = emptyList(),
+    val allFolders: List<Bookmark> = emptyList(),
+    val folderNamesById: Map<Long, String> = emptyMap(),
     val searchQuery: String = "",
     val isSearching: Boolean = false,
 )
@@ -120,37 +122,49 @@ data class BookmarksUiState(
 @HiltViewModel
 class BookmarksViewModel @Inject constructor(
     private val bookmarkRepository: BookmarkRepository,
+    private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
-    private val folderStack = MutableStateFlow<List<FolderCrumb>>(emptyList())
+    private val folderStackIds = MutableStateFlow(
+        savedStateHandle.get<LongArray>(KEY_FOLDER_STACK)?.toList().orEmpty(),
+    )
     private val searchQuery = MutableStateFlow("")
     private val isSearching = MutableStateFlow(false)
 
-    private val currentParentId = folderStack.map { it.lastOrNull()?.id }
+    private val currentParentId = folderStackIds.map { it.lastOrNull() }
+
+    private val visibleItemsFlow = combine(currentParentId, searchQuery, isSearching) { parentId, query, searching ->
+        Triple(parentId, query, searching)
+    }.flatMapLatest { (parentId, query, searching) ->
+        if (searching && query.isNotBlank()) {
+            bookmarkRepository.observeAll().map { all ->
+                val q = query.trim().lowercase()
+                all.filter {
+                    it.title.lowercase().contains(q) || (!it.isFolder && it.url.lowercase().contains(q))
+                }
+            }
+        } else {
+            bookmarkRepository.observeByParent(parentId)
+        }
+    }
 
     val uiState: StateFlow<BookmarksUiState> = combine(
-        folderStack,
+        folderStackIds,
+        bookmarkRepository.observeFolders(),
+        visibleItemsFlow,
         searchQuery,
         isSearching,
-        combine(currentParentId, searchQuery, isSearching) { parentId, query, searching ->
-            Triple(parentId, query, searching)
-        }.flatMapLatest { (parentId, query, searching) ->
-            if (searching && query.isNotBlank()) {
-                bookmarkRepository.observeAll().map { all ->
-                    val q = query.trim().lowercase()
-                    all.filter {
-                        !it.isFolder &&
-                            (it.title.lowercase().contains(q) || it.url.lowercase().contains(q))
-                    }
-                }
-            } else {
-                bookmarkRepository.observeByParent(parentId)
-            }
-        },
-    ) { crumbs, query, searching, items ->
+    ) { stackIds, folders, items, query, searching ->
+        val folderMap = folders.associate { it.id to it.title }
+        // 仅保留仍存在的文件夹 ID，避免后台删除导致面包屑悬空
+        val validIds = stackIds.filter { it in folderMap }
+        val crumbs = validIds.map { id -> FolderCrumb(id = id, title = folderMap[id].orEmpty()) }
         BookmarksUiState(
+            currentParentId = validIds.lastOrNull(),
             breadcrumbs = crumbs,
             items = items,
+            allFolders = folders,
+            folderNamesById = folderMap,
             searchQuery = query,
             isSearching = searching,
         )
@@ -160,13 +174,22 @@ class BookmarksViewModel @Inject constructor(
         initialValue = BookmarksUiState(),
     )
 
+    private fun updateStack(ids: List<Long>) {
+        folderStackIds.value = ids
+        savedStateHandle[KEY_FOLDER_STACK] = ids.toLongArray()
+    }
+
     fun enterFolder(folder: Bookmark) {
         if (!folder.isFolder) return
-        folderStack.value = folderStack.value + FolderCrumb(folder.id, folder.title)
+        if (isSearching.value) {
+            closeSearch()
+        }
+        updateStack(folderStackIds.value.filterNot { it == folder.id } + folder.id)
     }
 
     fun navigateToCrumb(index: Int) {
-        folderStack.value = if (index < 0) emptyList() else folderStack.value.take(index + 1)
+        val next = if (index < 0) emptyList() else folderStackIds.value.take(index + 1)
+        updateStack(next)
     }
 
     fun startSearch() {
@@ -184,21 +207,49 @@ class BookmarksViewModel @Inject constructor(
 
     fun createFolder(name: String) {
         if (name.isBlank()) return
-        val parentId = folderStack.value.lastOrNull()?.id
+        val parentId = uiState.value.currentParentId
         viewModelScope.launch {
             bookmarkRepository.addFolder(name.trim(), parentId)
         }
     }
 
-    fun rename(item: Bookmark, newTitle: String, newUrl: String) {
+    fun createBookmark(title: String, rawUrl: String) {
+        val normalizedUrl = normalizeBookmarkUrl(rawUrl) ?: return
+        val parentId = uiState.value.currentParentId
+        viewModelScope.launch {
+            bookmarkRepository.addBookmark(
+                title = title.trim().ifBlank { normalizedUrl },
+                url = normalizedUrl,
+                parentId = parentId,
+            )
+        }
+    }
+
+    fun updateItem(item: Bookmark, newTitle: String, newUrl: String, newParentId: Long?) {
         if (newTitle.isBlank()) return
+        val resolvedUrl = if (item.isFolder) "" else (normalizeBookmarkUrl(newUrl) ?: return)
+        val safeParentId = if (item.isFolder && newParentId in excludedFolderIds(setOf(item.id))) {
+            item.parentId
+        } else {
+            newParentId
+        }
         viewModelScope.launch {
             bookmarkRepository.update(
                 item.copy(
                     title = newTitle.trim(),
-                    url = if (item.isFolder) "" else newUrl.trim(),
+                    url = resolvedUrl,
+                    parentId = safeParentId,
                 ),
             )
+        }
+    }
+
+    fun moveItems(ids: Set<Long>, targetParentId: Long?) {
+        if (ids.isEmpty()) return
+        val excluded = excludedFolderIds(ids)
+        if (targetParentId != null && targetParentId in excluded) return
+        viewModelScope.launch {
+            bookmarkRepository.moveItems(ids.toList(), targetParentId)
         }
     }
 
@@ -207,9 +258,56 @@ class BookmarksViewModel @Inject constructor(
             bookmarkRepository.delete(item.id)
         }
     }
+
+    fun deleteMany(ids: Set<Long>) {
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            bookmarkRepository.deleteMany(ids.toList())
+        }
+    }
+
+    fun restore(bookmark: Bookmark) {
+        viewModelScope.launch {
+            bookmarkRepository.restore(bookmark)
+        }
+    }
+
+    fun availableTargetFolders(movingIds: Set<Long>): List<Bookmark> {
+        val excluded = excludedFolderIds(movingIds)
+        return uiState.value.allFolders.filterNot { it.id in excluded }
+    }
+
+    // 防止将文件夹移动到自身或其后代文件夹内形成环路
+    private fun excludedFolderIds(movingIds: Set<Long>): Set<Long> {
+        val childrenByParent = uiState.value.allFolders.groupBy { it.parentId }
+        val result = mutableSetOf<Long>()
+        val queue = ArrayDeque<Long>()
+        movingIds.forEach { queue.add(it) }
+        while (queue.isNotEmpty()) {
+            val id = queue.removeFirst()
+            if (!result.add(id)) continue
+            childrenByParent[id].orEmpty().forEach { child ->
+                if (child.id !in result) queue.add(child.id)
+            }
+        }
+        return result
+    }
+
+    private fun normalizeBookmarkUrl(raw: String): String? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        return when (val resolved = UrlResolver.resolve(trimmed)) {
+            is ResolvedInput.Url -> resolved.url
+            is ResolvedInput.Search -> null
+        }
+    }
+
+    companion object {
+        private const val KEY_FOLDER_STACK = "bookmark_folder_stack"
+    }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun BookmarksRoute(
     onBack: () -> Unit,
@@ -217,12 +315,104 @@ internal fun BookmarksRoute(
     viewModel: BookmarksViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val searchFocusRequester = remember { FocusRequester() }
+    val breadcrumbListState = rememberLazyListState()
+
+    var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var showFabMenu by remember { mutableStateOf(false) }
     var showCreateFolderDialog by remember { mutableStateOf(false) }
+    var showCreateBookmarkDialog by remember { mutableStateOf(false) }
     var editingItem by remember { mutableStateOf<Bookmark?>(null) }
+    var moveTargetIds by remember { mutableStateOf<Set<Long>?>(null) }
+    var deleteFolderConfirm by remember { mutableStateOf<Bookmark?>(null) }
+    var deleteSelectedConfirm by remember { mutableStateOf(false) }
+
+    val inSelectionMode = selectedIds.isNotEmpty()
+    val deletedText = stringResource(R.string.bookmarks_deleted)
+    val undoText = stringResource(R.string.bookmarks_undo)
+    val rootLabel = stringResource(R.string.bookmarks_root)
+
+    // 返回优先级：退出多选 → 关闭搜索 → 返回上级文件夹
+    BackHandler(enabled = inSelectionMode || uiState.isSearching || uiState.breadcrumbs.isNotEmpty()) {
+        when {
+            inSelectionMode -> selectedIds = emptySet()
+            uiState.isSearching -> viewModel.closeSearch()
+            uiState.breadcrumbs.isNotEmpty() -> viewModel.navigateToCrumb(uiState.breadcrumbs.lastIndex - 1)
+        }
+    }
+
+    LaunchedEffect(uiState.isSearching) {
+        if (uiState.isSearching) {
+            searchFocusRequester.requestFocus()
+            keyboardController?.show()
+        }
+    }
+
+    LaunchedEffect(uiState.breadcrumbs.size) {
+        if (uiState.breadcrumbs.isNotEmpty()) {
+            breadcrumbListState.animateScrollToItem(uiState.breadcrumbs.size)
+        }
+    }
+
+    fun requestDeleteItem(item: Bookmark) {
+        if (item.isFolder) {
+            deleteFolderConfirm = item
+        } else {
+            viewModel.delete(item)
+            scope.launch {
+                val res = snackbarHostState.showSnackbar(
+                    message = deletedText,
+                    actionLabel = undoText,
+                    duration = SnackbarDuration.Short,
+                )
+                if (res == SnackbarResult.ActionPerformed) {
+                    viewModel.restore(item)
+                }
+            }
+        }
+    }
 
     val pageBackground = MaterialTheme.colorScheme.surfaceContainer
     Scaffold(
         containerColor = pageBackground,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        floatingActionButton = {
+            if (!inSelectionMode && !uiState.isSearching) {
+                Box {
+                    FloatingActionButton(onClick = { showFabMenu = true }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = stringResource(R.string.bookmarks_add),
+                        )
+                    }
+                    ChromePopupMenu(
+                        expanded = showFabMenu,
+                        onDismissRequest = { showFabMenu = false },
+                        minWidth = 188.dp,
+                    ) {
+                        ChromePopupMenuItem(
+                            text = stringResource(R.string.bookmarks_new_bookmark),
+                            leadingIcon = Icons.Rounded.BookmarkAdd,
+                            onClick = {
+                                showFabMenu = false
+                                showCreateBookmarkDialog = true
+                            },
+                        )
+                        ChromePopupMenuItem(
+                            text = stringResource(R.string.bookmarks_new_folder),
+                            leadingIcon = Icons.Rounded.CreateNewFolder,
+                            onClick = {
+                                showFabMenu = false
+                                showCreateFolderDialog = true
+                            },
+                        )
+                    }
+                }
+            }
+        },
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -230,72 +420,119 @@ internal fun BookmarksRoute(
                     scrolledContainerColor = pageBackground,
                 ),
                 title = {
-                    AnimatedContent(
-                        targetState = uiState.isSearching,
-                        transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
-                        label = "bookmarks_search_title",
-                    ) { searching ->
-                        if (searching) {
-                            TextField(
-                                value = uiState.searchQuery,
-                                onValueChange = viewModel::updateSearchQuery,
-                                placeholder = { Text(stringResource(R.string.bookmarks_search_hint)) },
-                                singleLine = true,
-                                colors = TextFieldDefaults.colors(
-                                    focusedContainerColor = Color.Transparent,
-                                    unfocusedContainerColor = Color.Transparent,
-                                    focusedIndicatorColor = Color.Transparent,
-                                    unfocusedIndicatorColor = Color.Transparent,
-                                ),
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        } else {
+                    when {
+                        inSelectionMode -> {
                             Text(
-                                text = uiState.breadcrumbs.lastOrNull()?.title
-                                    ?: stringResource(R.string.bookmarks_title),
+                                text = stringResource(R.string.bookmarks_selected_count, selectedIds.size),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                        }
+                        else -> {
+                            AnimatedContent(
+                                targetState = uiState.isSearching,
+                                transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
+                                label = "bookmarks_search_title",
+                            ) { searching ->
+                                if (searching) {
+                                    TextField(
+                                        value = uiState.searchQuery,
+                                        onValueChange = viewModel::updateSearchQuery,
+                                        placeholder = { Text(stringResource(R.string.bookmarks_search_hint)) },
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                        keyboardActions = KeyboardActions(onSearch = { keyboardController?.hide() }),
+                                        colors = TextFieldDefaults.colors(
+                                            focusedContainerColor = Color.Transparent,
+                                            unfocusedContainerColor = Color.Transparent,
+                                            focusedIndicatorColor = Color.Transparent,
+                                            unfocusedIndicatorColor = Color.Transparent,
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .focusRequester(searchFocusRequester),
+                                    )
+                                } else {
+                                    Text(
+                                        text = uiState.breadcrumbs.lastOrNull()?.title
+                                            ?: stringResource(R.string.bookmarks_title),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
                         }
                     }
                 },
                 navigationIcon = {
                     IconButton(
                         onClick = {
-                            if (uiState.isSearching) viewModel.closeSearch()
-                            else if (uiState.breadcrumbs.isNotEmpty()) {
-                                viewModel.navigateToCrumb(uiState.breadcrumbs.lastIndex - 1)
-                            } else {
-                                onBack()
+                            when {
+                                inSelectionMode -> selectedIds = emptySet()
+                                uiState.isSearching -> viewModel.closeSearch()
+                                uiState.breadcrumbs.isNotEmpty() -> {
+                                    viewModel.navigateToCrumb(uiState.breadcrumbs.lastIndex - 1)
+                                }
+                                else -> onBack()
                             }
                         },
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            imageVector = if (inSelectionMode) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = stringResource(R.string.bookmarks_back),
                         )
                     }
                 },
                 actions = {
-                    if (uiState.isSearching) {
-                        IconButton(onClick = viewModel::closeSearch) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.bookmarks_close_search),
-                            )
+                    when {
+                        inSelectionMode -> {
+                            IconButton(
+                                onClick = {
+                                    val allIds = uiState.items.map { it.id }.toSet()
+                                    selectedIds = if (selectedIds.size == allIds.size) emptySet() else allIds
+                                },
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SelectAll,
+                                    contentDescription = stringResource(R.string.bookmarks_select_all),
+                                )
+                            }
+                            IconButton(onClick = { moveTargetIds = selectedIds }) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.DriveFileMove,
+                                    contentDescription = stringResource(R.string.bookmarks_move),
+                                )
+                            }
+                            IconButton(onClick = { deleteSelectedConfirm = true }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Delete,
+                                    contentDescription = stringResource(R.string.bookmarks_delete),
+                                )
+                            }
                         }
-                    } else {
-                        IconButton(onClick = { showCreateFolderDialog = true }) {
-                            Icon(
-                                imageVector = Icons.Rounded.CreateNewFolder,
-                                contentDescription = stringResource(R.string.bookmarks_new_folder),
-                            )
+                        uiState.isSearching -> {
+                            IconButton(
+                                onClick = {
+                                    if (uiState.searchQuery.isNotEmpty()) {
+                                        viewModel.updateSearchQuery("")
+                                    } else {
+                                        viewModel.closeSearch()
+                                    }
+                                },
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = stringResource(R.string.bookmarks_close_search),
+                                )
+                            }
                         }
-                        IconButton(onClick = viewModel::startSearch) {
-                            Icon(
-                                imageVector = Icons.Rounded.Search,
-                                contentDescription = stringResource(R.string.bookmarks_search),
-                            )
+                        else -> {
+                            IconButton(onClick = viewModel::startSearch) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = stringResource(R.string.bookmarks_search),
+                                )
+                            }
                         }
                     }
                 },
@@ -305,10 +542,12 @@ internal fun BookmarksRoute(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
+                .padding(innerPadding)
+                .imePadding(),
         ) {
             if (!uiState.isSearching && uiState.breadcrumbs.isNotEmpty()) {
                 LazyRow(
+                    state = breadcrumbListState,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 4.dp),
@@ -318,15 +557,28 @@ internal fun BookmarksRoute(
                         FilterChip(
                             selected = false,
                             onClick = { viewModel.navigateToCrumb(-1) },
-                            label = { Text(stringResource(R.string.bookmarks_root)) },
+                            label = {
+                                Text(
+                                    text = rootLabel,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 120.dp),
+                                )
+                            },
                         )
                     }
-                    items(uiState.breadcrumbs.indices.toList()) { idx ->
-                        val crumb = uiState.breadcrumbs[idx]
+                    itemsIndexed(uiState.breadcrumbs) { idx, crumb ->
                         FilterChip(
                             selected = idx == uiState.breadcrumbs.lastIndex,
                             onClick = { viewModel.navigateToCrumb(idx) },
-                            label = { Text(crumb.title) },
+                            label = {
+                                Text(
+                                    text = crumb.title,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 160.dp),
+                                )
+                            },
                         )
                     }
                 }
@@ -343,113 +595,39 @@ internal fun BookmarksRoute(
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp),
+                    contentPadding = PaddingValues(top = 8.dp, bottom = 88.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     itemsIndexed(items = uiState.items, key = { _, item -> item.id }) { idx, item ->
-                        var showMenu by remember { mutableStateOf(false) }
-                        val shape = chromeCardShape(chromeCardPosition(idx, uiState.items.size))
-                        Surface(
-                            modifier = Modifier
-                                .animateItem()
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp)
-                                .clip(shape)
-                                .combinedClickable(
-                                    onClick = {
-                                        if (item.isFolder) {
-                                            viewModel.enterFolder(item)
-                                        } else {
-                                            onOpenUrl(item.url)
-                                        }
-                                    },
-                                    onLongClick = { showMenu = true },
-                                ),
-                            shape = shape,
-                            color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(40.dp)
-                                        .background(
-                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                            shape = RoundedCornerShape(10.dp),
-                                        ),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = if (item.isFolder) {
-                                            Icons.Rounded.Folder
-                                        } else {
-                                            Icons.Rounded.Bookmark
-                                        },
-                                        contentDescription = null,
-                                        tint = if (item.isFolder) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(14.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = item.title,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    if (!item.isFolder) {
-                                        Text(
-                                            text = item.url,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
-                                Box {
-                                    IconButton(onClick = { showMenu = true }) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.MoreVert,
-                                            contentDescription = stringResource(R.string.bookmarks_edit),
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    }
-                                    ChromePopupMenu(
-                                        expanded = showMenu,
-                                        onDismissRequest = { showMenu = false },
-                                        minWidth = 172.dp,
-                                    ) {
-                                        ChromePopupMenuItem(
-                                            text = stringResource(R.string.bookmarks_edit),
-                                            leadingIcon = Icons.Rounded.Edit,
-                                            onClick = {
-                                                showMenu = false
-                                                editingItem = item
-                                            },
-                                        )
-                                        ChromePopupMenuItem(
-                                            text = stringResource(R.string.bookmarks_delete),
-                                            leadingIcon = Icons.Rounded.Delete,
-                                            onClick = {
-                                                showMenu = false
-                                                viewModel.delete(item)
-                                            },
-                                        )
-                                    }
-                                }
-                            }
+                        val isSelected = item.id in selectedIds
+                        val parentName = if (uiState.isSearching && uiState.searchQuery.isNotBlank()) {
+                            item.parentId?.let { uiState.folderNamesById[it] } ?: rootLabel
+                        } else {
+                            null
                         }
+                        BookmarkItemCard(
+                            item = item,
+                            position = chromeCardPosition(idx, uiState.items.size),
+                            isSelected = isSelected,
+                            inSelectionMode = inSelectionMode,
+                            parentName = parentName,
+                            onClick = {
+                                if (inSelectionMode) {
+                                    selectedIds = if (isSelected) selectedIds - item.id else selectedIds + item.id
+                                } else if (item.isFolder) {
+                                    viewModel.enterFolder(item)
+                                } else {
+                                    onOpenUrl(item.url)
+                                }
+                            },
+                            onLongClick = {
+                                selectedIds = if (isSelected) selectedIds - item.id else selectedIds + item.id
+                            },
+                            onEdit = { editingItem = item },
+                            onMove = { moveTargetIds = setOf(item.id) },
+                            onDelete = { requestDeleteItem(item) },
+                            modifier = Modifier.animateItem(),
+                        )
                     }
                 }
             }
@@ -457,77 +635,79 @@ internal fun BookmarksRoute(
     }
 
     if (showCreateFolderDialog) {
-        var folderName by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showCreateFolderDialog = false },
-            title = { Text(stringResource(R.string.bookmarks_new_folder)) },
-            text = {
-                OutlinedTextField(
-                    value = folderName,
-                    onValueChange = { folderName = it },
-                    label = { Text(stringResource(R.string.bookmarks_folder_name)) },
-                    singleLine = true,
-                )
+        CreateFolderDialog(
+            onConfirm = { name ->
+                viewModel.createFolder(name)
+                showCreateFolderDialog = false
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.createFolder(folderName)
-                        showCreateFolderDialog = false
-                    },
-                    enabled = folderName.isNotBlank(),
-                ) {
-                    Text(stringResource(R.string.bookmarks_save))
-                }
+            onDismiss = { showCreateFolderDialog = false },
+        )
+    }
+
+    if (showCreateBookmarkDialog) {
+        CreateBookmarkDialog(
+            onConfirm = { title, url ->
+                viewModel.createBookmark(title, url)
+                showCreateBookmarkDialog = false
             },
-            dismissButton = {
-                TextButton(onClick = { showCreateFolderDialog = false }) {
-                    Text(stringResource(R.string.bookmarks_cancel))
-                }
-            },
+            onDismiss = { showCreateBookmarkDialog = false },
         )
     }
 
     editingItem?.let { item ->
-        var title by remember(item) { mutableStateOf(item.title) }
-        var url by remember(item) { mutableStateOf(item.url) }
-        AlertDialog(
-            onDismissRequest = { editingItem = null },
-            title = { Text(stringResource(R.string.bookmarks_edit)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = title,
-                        onValueChange = { title = it },
-                        label = { Text(stringResource(R.string.bookmarks_field_title)) },
-                        singleLine = true,
-                    )
-                    if (!item.isFolder) {
-                        OutlinedTextField(
-                            value = url,
-                            onValueChange = { url = it },
-                            label = { Text(stringResource(R.string.bookmarks_field_url)) },
-                            singleLine = true,
-                        )
-                    }
-                }
+        val targetFolders = remember(item, uiState.allFolders) {
+            viewModel.availableTargetFolders(setOf(item.id))
+        }
+        EditBookmarkDialog(
+            item = item,
+            targetFolders = targetFolders,
+            rootLabel = rootLabel,
+            onConfirm = { title, url, parentId ->
+                viewModel.updateItem(item, title, url, parentId)
+                editingItem = null
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.rename(item, title, url)
-                        editingItem = null
-                    },
-                    enabled = title.isNotBlank() && (item.isFolder || url.isNotBlank()),
-                ) {
-                    Text(stringResource(R.string.bookmarks_save))
-                }
+            onDismiss = { editingItem = null },
+        )
+    }
+
+    moveTargetIds?.let { idsToMove ->
+        val targetFolders = remember(idsToMove, uiState.allFolders) {
+            viewModel.availableTargetFolders(idsToMove)
+        }
+        MoveBookmarksDialog(
+            idsToMove = idsToMove,
+            initialParentId = uiState.currentParentId,
+            targetFolders = targetFolders,
+            rootLabel = rootLabel,
+            onConfirm = { targetParentId ->
+                viewModel.moveItems(idsToMove, targetParentId)
+                moveTargetIds = null
+                selectedIds = emptySet()
             },
-            dismissButton = {
-                TextButton(onClick = { editingItem = null }) {
-                    Text(stringResource(R.string.bookmarks_cancel))
-                }
+            onDismiss = { moveTargetIds = null },
+        )
+    }
+
+    deleteFolderConfirm?.let { folder ->
+        DeleteFolderConfirmDialog(
+            folder = folder,
+            onConfirm = {
+                viewModel.delete(folder)
+                deleteFolderConfirm = null
             },
+            onDismiss = { deleteFolderConfirm = null },
+        )
+    }
+
+    if (deleteSelectedConfirm) {
+        DeleteSelectedBookmarksDialog(
+            count = selectedIds.size,
+            onConfirm = {
+                viewModel.deleteMany(selectedIds)
+                selectedIds = emptySet()
+                deleteSelectedConfirm = false
+            },
+            onDismiss = { deleteSelectedConfirm = false },
         )
     }
 }

@@ -21,7 +21,10 @@ interface BookmarkRepository {
     suspend fun addBookmark(title: String, url: String, parentId: Long? = null): Long
     suspend fun addFolder(title: String, parentId: Long? = null): Long
     suspend fun update(bookmark: Bookmark)
+    suspend fun moveItems(ids: List<Long>, targetParentId: Long?)
     suspend fun delete(id: Long)
+    suspend fun deleteMany(ids: List<Long>)
+    suspend fun restore(bookmark: Bookmark): Long
     suspend fun toggleBookmark(title: String, url: String): Boolean
 }
 
@@ -83,8 +86,22 @@ class DefaultBookmarkRepository @Inject constructor(
         bookmarkDao.update(bookmark.toEntity())
     }
 
+    override suspend fun moveItems(ids: List<Long>, targetParentId: Long?) = withContext(ioDispatcher) {
+        if (ids.isEmpty()) return@withContext
+        bookmarkDao.updateParent(ids, targetParentId)
+    }
+
     override suspend fun delete(id: Long) = withContext(ioDispatcher) {
-        bookmarkDao.deleteByIdOrChildren(id)
+        bookmarkDao.deleteSubtree(id)
+    }
+
+    override suspend fun deleteMany(ids: List<Long>) = withContext(ioDispatcher) {
+        if (ids.isEmpty()) return@withContext
+        bookmarkDao.deleteSubtrees(ids)
+    }
+
+    override suspend fun restore(bookmark: Bookmark): Long = withContext(ioDispatcher) {
+        bookmarkDao.insert(bookmark.copy(id = 0).toEntity())
     }
 
     override suspend fun toggleBookmark(title: String, url: String): Boolean =

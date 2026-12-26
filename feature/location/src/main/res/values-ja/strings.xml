@@ -22,4 +22,13 @@
     <string name="location_clipboard_coords">クリップボード: %1$s</string>
     <string name="location_go">移動</string>
     <string name="location_copied">コピーしました</string>
+    <string name="location_manual_input">座標を手動入力</string>
+    <string name="location_edit_profile">プロファイルを編集</string>
+    <string name="location_delete">削除</string>
+    <string name="location_deleted">プロファイルを削除しました</string>
+    <string name="location_undo">元に戻す</string>
+    <string name="location_key_saved">キーを保存しました</string>
+    <string name="location_toggle_layer">地図レイヤーを切り替え</string>
+    <string name="location_clear_search">検索をクリア</string>
+    <string name="location_search_empty_hint">結果が見つかりません。海外の場所は座標で直接入力できます。</string>
 </resources>

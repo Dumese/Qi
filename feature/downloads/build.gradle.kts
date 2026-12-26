@@ -9,4 +9,5 @@ android {
 dependencies {
     implementation(projects.core.download)
     implementation(projects.core.data)
+    implementation(projects.core.proxy)
 }

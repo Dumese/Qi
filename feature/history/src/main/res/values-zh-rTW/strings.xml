@@ -14,4 +14,12 @@
     <string name="history_range_last_hour">最近一小時</string>
     <string name="history_range_today">今天</string>
     <string name="history_range_all">全部</string>
+    <string name="history_delete_item">刪除此筆紀錄</string>
+    <string name="history_deleted">已刪除瀏覽紀錄</string>
+    <string name="history_cleared">已清除瀏覽紀錄</string>
+    <string name="history_undo">復原</string>
+    <string name="history_copied">連結已複製</string>
+    <string name="history_open_new_tab">在新分頁開啟</string>
+    <string name="history_open_incognito">在無痕分頁開啟</string>
+    <string name="history_copy_link">複製連結</string>
 </resources>

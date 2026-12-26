@@ -12,4 +12,9 @@
     <string name="tabs_no_incognito">暫無無痕分頁</string>
     <string name="tabs_incognito_hint">無痕模式不會儲存瀏覽紀錄、Cookie 與網站資料。</string>
     <string name="tabs_incognito_limited_hint">此 WebView 不支援多 Profile，關閉全部無痕分頁後將清除全域網站資料。</string>
+    <string name="tabs_more_options">更多選項</string>
+    <string name="tabs_close_all_confirm_title">關閉全部分頁？</string>
+    <string name="tabs_close_all_normal_message">確定關閉全部 %1$d 個分頁嗎？</string>
+    <string name="tabs_close_all_incognito_message">確定關閉全部 %1$d 個無痕分頁並清除無痕資料嗎？</string>
+    <string name="tabs_cancel">取消</string>
 </resources>

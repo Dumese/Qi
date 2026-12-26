@@ -22,4 +22,15 @@
     <string name="proxy_sub_interval_hours">更新間隔（小時）</string>
     <string name="proxy_sub_via_proxy">透過代理更新</string>
     <string name="proxy_manual_node">手動新增節點</string>
+    <string name="proxy_status_starting">正在啟動代理…</string>
+    <string name="proxy_via_proxy_short">經代理</string>
+    <string name="proxy_via_direct_short">直連</string>
+    <string name="proxy_sub_interval_short">每 %1$d 小時</string>
+    <string name="proxy_manual_group">手動新增</string>
+    <string name="proxy_delete">刪除</string>
+    <string name="proxy_edit_subscription">編輯訂閱</string>
+    <string name="proxy_refresh_subscription">重新整理訂閱</string>
+    <string name="proxy_delete_subscription_title">刪除訂閱？</string>
+    <string name="proxy_delete_subscription_message">確定刪除「%1$s」及其包含的所有節點嗎？</string>
+    <string name="proxy_test_node">單獨測速</string>
 </resources>

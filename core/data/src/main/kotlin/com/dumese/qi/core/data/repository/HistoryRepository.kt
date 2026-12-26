@@ -17,6 +17,7 @@ interface HistoryRepository {
     fun observeRecent(limit: Int = 500): Flow<List<HistoryEntry>>
     suspend fun search(query: String, limit: Int = 20): List<HistoryEntry>
     suspend fun recordVisit(url: String, title: String)
+    suspend fun restore(entry: HistoryEntry): Long
     suspend fun deleteById(id: Long)
     suspend fun clear(range: ClearTimeRange)
 }
@@ -76,6 +77,17 @@ class DefaultHistoryRepository @Inject constructor(
                 ),
             )
         }
+    }
+
+    override suspend fun restore(entry: HistoryEntry): Long = withContext(ioDispatcher) {
+        historyDao.insert(
+            HistoryEntity(
+                url = entry.url,
+                title = entry.title,
+                visitCount = entry.visitCount,
+                lastVisitAt = entry.lastVisitAt,
+            ),
+        )
     }
 
     override suspend fun deleteById(id: Long) = withContext(ioDispatcher) {

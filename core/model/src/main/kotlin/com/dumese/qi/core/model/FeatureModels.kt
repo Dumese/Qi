@@ -116,6 +116,7 @@ data class BackupPayload(
     val schemaVersion: Int = 1,
     val exportedAt: Long = System.currentTimeMillis(),
     val settings: UserSettings = UserSettings(),
+    val customSearchEngines: List<SearchEngine> = emptyList(),
     val siteSettings: List<SiteSetting> = emptyList(),
     val filterLists: List<FilterList> = emptyList(),
     val proxySubscriptions: List<ProxySubscription> = emptyList(),

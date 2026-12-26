@@ -61,4 +61,17 @@
     <string name="browser_site_adblock_on">Enable here</string>
     <string name="browser_web_dark_short">Dark: %1$s</string>
     <string name="browser_exit">Exit</string>
+    <string name="browser_returned_home">Returned to start page</string>
+    <string name="browser_undo">Undo</string>
+    <string name="browser_sniffer">Media resources</string>
+    <string name="browser_download_link">Download link</string>
+    <string name="browser_open_image">Open image in new tab</string>
+    <string name="browser_save_image">Save image</string>
+    <string name="browser_copy_image_link">Copy image link</string>
+    <string name="browser_perm_camera">Camera</string>
+    <string name="browser_perm_microphone">Microphone</string>
+    <string name="browser_perm_protected_media">Protected media</string>
+    <string name="browser_proxy_mode_rule">Rule</string>
+    <string name="browser_proxy_mode_global">Global</string>
+    <string name="browser_proxy_mode_direct">Direct</string>
 </resources>

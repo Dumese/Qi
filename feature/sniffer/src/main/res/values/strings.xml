@@ -16,4 +16,20 @@
     <string name="sniffer_download_started">Download queued</string>
     <string name="sniffer_download_threads">Threads: %1$d</string>
     <string name="sniffer_via_proxy">Via built-in proxy</string>
+    <string name="sniffer_filter_all_count">All %1$d</string>
+    <string name="sniffer_view_downloads">View</string>
+    <string name="sniffer_filename_label">File name</string>
+    <string name="sniffer_type_video">Video</string>
+    <string name="sniffer_type_audio">Audio</string>
+    <string name="sniffer_type_image">Image</string>
+    <string name="sniffer_live_badge">LIVE</string>
+    <string name="sniffer_live_no_download">Live streams cannot be downloaded yet</string>
+    <string name="sniffer_stream_default">Stream</string>
+    <string name="sniffer_aspect_ratio">Aspect ratio</string>
+    <string name="sniffer_rotate_screen">Rotate screen</string>
+    <string name="sniffer_resize_fit">Fit</string>
+    <string name="sniffer_resize_zoom">Crop</string>
+    <string name="sniffer_resize_fill">Stretch</string>
+    <string name="sniffer_player_error">Playback failed</string>
+    <string name="sniffer_retry">Retry</string>
 </resources>

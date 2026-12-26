@@ -22,4 +22,13 @@
     <string name="location_clipboard_coords">Clipboard: %1$s</string>
     <string name="location_go">Go</string>
     <string name="location_copied">Copied</string>
+    <string name="location_manual_input">Manual coordinates</string>
+    <string name="location_edit_profile">Edit profile</string>
+    <string name="location_delete">Delete</string>
+    <string name="location_deleted">Profile deleted</string>
+    <string name="location_undo">Undo</string>
+    <string name="location_key_saved">API key saved</string>
+    <string name="location_toggle_layer">Toggle map layer</string>
+    <string name="location_clear_search">Clear search</string>
+    <string name="location_search_empty_hint">No results found. Overseas locations can be entered as coordinates.</string>
 </resources>

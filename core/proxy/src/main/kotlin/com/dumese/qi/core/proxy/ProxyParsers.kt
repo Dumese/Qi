@@ -330,11 +330,13 @@ object SingBoxConfigGenerator {
         inboundPort: Int,
         username: String = "",
         password: String = "",
+        preferredNodeTag: String? = null,
     ): String {
-        val nodeTags = nodes.map { it.name }
+        val nodeTags = nodes.map { it.name }.distinct()
         val nodeOutbounds = nodes.mapNotNull { node ->
             runCatching { json.parseToJsonElement(node.outboundJson).jsonObject }.getOrNull()
         }
+        val preferred = preferredNodeTag?.takeIf { it in nodeTags }
 
         val outbounds = buildJsonArray {
             add(
@@ -343,8 +345,12 @@ object SingBoxConfigGenerator {
                     put("tag", "proxy")
                     put("outbounds", buildJsonArray {
                         if (nodeTags.isNotEmpty()) {
+                            // 若用户显式选中了节点，则置顶以优先命中该节点而非默认 auto
+                            if (preferred != null) {
+                                add(JsonPrimitive(preferred))
+                            }
                             add(JsonPrimitive("auto"))
-                            nodeTags.forEach { add(JsonPrimitive(it)) }
+                            nodeTags.filterNot { it == preferred }.forEach { add(JsonPrimitive(it)) }
                         }
                         add(JsonPrimitive("direct"))
                     })

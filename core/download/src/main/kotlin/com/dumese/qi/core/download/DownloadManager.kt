@@ -41,6 +41,8 @@ interface DownloadManager {
     fun cancel(taskId: Long)
     fun retry(taskId: Long)
     fun delete(taskId: Long, deleteFile: Boolean)
+    fun deleteMany(taskIds: List<Long>, deleteFiles: Boolean)
+    fun clearCompleted(sinceTimestamp: Long = 0L)
     fun pauseAllActive()
     fun clearIncognitoRecords()
 }
@@ -160,6 +162,7 @@ class DefaultDownloadManager @Inject constructor(
             liveProgress.update { it - taskId }
             val entity = downloadDao.getTask(taskId)
             entity?.destUri?.let { mediaStoreSink.deleteFile(Uri.parse(it)) }
+            java.io.File(context.cacheDir, "hls/$taskId").deleteRecursively()
             downloadDao.deleteChunks(taskId)
             downloadDao.updateStatus(taskId, DownloadStatus.Cancelled.name)
             scheduleNext()
@@ -183,9 +186,41 @@ class DefaultDownloadManager @Inject constructor(
             if (deleteFile) {
                 entity?.destUri?.let { mediaStoreSink.deleteFile(Uri.parse(it)) }
             }
+            java.io.File(context.cacheDir, "hls/$taskId").deleteRecursively()
             downloadDao.deleteChunks(taskId)
             downloadDao.deleteTask(taskId)
             scheduleNext()
+        }
+    }
+
+    override fun deleteMany(taskIds: List<Long>, deleteFiles: Boolean) {
+        if (taskIds.isEmpty()) return
+        scope.launch {
+            taskIds.forEach { taskId ->
+                scheduleMutex.withLock {
+                    activeJobs.remove(taskId)?.cancel()
+                }
+                liveProgress.update { it - taskId }
+                val entity = downloadDao.getTask(taskId)
+                if (deleteFiles) {
+                    entity?.destUri?.let { mediaStoreSink.deleteFile(Uri.parse(it)) }
+                }
+                java.io.File(context.cacheDir, "hls/$taskId").deleteRecursively()
+                downloadDao.deleteChunks(taskId)
+                downloadDao.deleteTask(taskId)
+            }
+            scheduleNext()
+        }
+    }
+
+    override fun clearCompleted(sinceTimestamp: Long) {
+        scope.launch {
+            tasks.value
+                .filter { !it.isActive && it.createdAt >= sinceTimestamp }
+                .forEach { task ->
+                    downloadDao.deleteChunks(task.id)
+                    downloadDao.deleteTask(task.id)
+                }
         }
     }
 

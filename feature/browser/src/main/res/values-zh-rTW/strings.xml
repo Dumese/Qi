@@ -59,4 +59,17 @@
     <string name="browser_web_dark_follow">跟隨應用程式</string>
     <string name="browser_web_dark_on">開啟</string>
     <string name="browser_web_dark_off">關閉</string>
+    <string name="browser_returned_home">已返回起始頁</string>
+    <string name="browser_undo">復原</string>
+    <string name="browser_sniffer">媒體資源</string>
+    <string name="browser_download_link">下載連結</string>
+    <string name="browser_open_image">在新分頁開啟圖片</string>
+    <string name="browser_save_image">儲存圖片</string>
+    <string name="browser_copy_image_link">複製圖片連結</string>
+    <string name="browser_perm_camera">相機</string>
+    <string name="browser_perm_microphone">麥克風</string>
+    <string name="browser_perm_protected_media">受保護媒體</string>
+    <string name="browser_proxy_mode_rule">規則</string>
+    <string name="browser_proxy_mode_global">全域</string>
+    <string name="browser_proxy_mode_direct">直連</string>
 </resources>

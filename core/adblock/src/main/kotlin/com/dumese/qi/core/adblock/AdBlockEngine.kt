@@ -65,12 +65,24 @@ class DefaultAdBlockEngine @Inject constructor(
         _trackingProtectionEnabled.value = value
     }
 
+    private fun normalizeHost(host: String): String =
+        host.trim().lowercase().removePrefix("www.")
+
+    private fun extractNormalizedHost(url: String): String {
+        val raw = runCatching { java.net.URI(url).host.orEmpty() }.getOrDefault("")
+        return if (raw.isNotEmpty()) normalizeHost(raw) else ""
+    }
+
     override fun setSiteWhitelisted(host: String, whitelisted: Boolean) {
-        val h = host.lowercase()
+        val h = normalizeHost(host)
+        if (h.isEmpty()) return
         if (whitelisted) whitelistedHosts.add(h) else whitelistedHosts.remove(h)
     }
 
-    override fun isSiteWhitelisted(host: String): Boolean = host.lowercase() in whitelistedHosts
+    override fun isSiteWhitelisted(host: String): Boolean {
+        val h = normalizeHost(host)
+        return h.isNotEmpty() && h in whitelistedHosts
+    }
 
     override fun shouldBlock(
         url: String,
@@ -78,21 +90,22 @@ class DefaultAdBlockEngine @Inject constructor(
         resourceType: AdResourceType,
     ): Boolean {
         if (!_enabled.value) return false
-        val pageHost = runCatching { java.net.URI(pageUrl).host?.lowercase().orEmpty() }.getOrDefault("")
-        if (pageHost.isNotEmpty() && isSiteWhitelisted(pageHost)) return false
+        val pageHost = extractNormalizedHost(pageUrl)
+        if (pageHost.isNotEmpty() && pageHost in whitelistedHosts) return false
         return engine.shouldBlock(url, pageUrl, resourceType)
     }
 
     override fun cleanTrackingParams(url: String, pageHost: String): String {
         if (!_trackingProtectionEnabled.value) return url
-        if (pageHost.isNotEmpty() && isSiteWhitelisted(pageHost)) return url
+        val normalized = normalizeHost(pageHost)
+        if (normalized.isNotEmpty() && normalized in whitelistedHosts) return url
         return TrackingParamCleaner.clean(url)
     }
 
     override fun getCosmeticCss(pageUrl: String): String {
         if (!_enabled.value) return ""
-        val pageHost = runCatching { java.net.URI(pageUrl).host?.lowercase().orEmpty() }.getOrDefault("")
-        if (pageHost.isNotEmpty() && isSiteWhitelisted(pageHost)) return ""
+        val pageHost = extractNormalizedHost(pageUrl)
+        if (pageHost.isNotEmpty() && pageHost in whitelistedHosts) return ""
         return engine.buildCosmeticCss(pageUrl)
     }
 

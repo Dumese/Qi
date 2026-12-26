@@ -12,4 +12,9 @@
     <string name="tabs_no_incognito">No incognito tabs</string>
     <string name="tabs_incognito_hint">Incognito tabs do not save browsing history, cookies, or site data.</string>
     <string name="tabs_incognito_limited_hint">This WebView does not support isolated profiles; data will be cleared when all incognito tabs close.</string>
+    <string name="tabs_more_options">More options</string>
+    <string name="tabs_close_all_confirm_title">Close all tabs?</string>
+    <string name="tabs_close_all_normal_message">Close all %1$d open tabs?</string>
+    <string name="tabs_close_all_incognito_message">Close all %1$d incognito tabs and clear incognito data?</string>
+    <string name="tabs_cancel">Cancel</string>
 </resources>

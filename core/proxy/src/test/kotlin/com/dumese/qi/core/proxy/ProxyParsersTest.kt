@@ -58,5 +58,14 @@ class ProxyParsersTest {
         val globalConfig = SingBoxConfigGenerator.generate(nodes, ProxyMode.Global, inboundPort = 10808)
         assertTrue(globalConfig.contains("\"final\": \"proxy\""))
         assertTrue(!globalConfig.contains("\"rule_set\""))
+
+        val preferredConfig = SingBoxConfigGenerator.generate(
+            nodes = nodes,
+            mode = ProxyMode.Rule,
+            inboundPort = 10808,
+            preferredNodeTag = "Tokyo",
+        )
+        val selectorSection = preferredConfig.substringAfter("\"type\": \"selector\"").substringBefore("\"type\": \"urltest\"")
+        assertTrue(selectorSection.indexOf("\"Tokyo\"") < selectorSection.indexOf("\"auto\""))
     }
 }

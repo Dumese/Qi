@@ -22,4 +22,15 @@
     <string name="proxy_sub_interval_hours">更新間隔（時間）</string>
     <string name="proxy_sub_via_proxy">プロキシ経由で更新</string>
     <string name="proxy_manual_node">手動でノードを追加</string>
+    <string name="proxy_status_starting">プロキシを起動中…</string>
+    <string name="proxy_via_proxy_short">プロキシ経由</string>
+    <string name="proxy_via_direct_short">直接接続</string>
+    <string name="proxy_sub_interval_short">%1$d時間ごと</string>
+    <string name="proxy_manual_group">手動追加</string>
+    <string name="proxy_delete">削除</string>
+    <string name="proxy_edit_subscription">購読を編集</string>
+    <string name="proxy_refresh_subscription">購読を更新</string>
+    <string name="proxy_delete_subscription_title">購読を削除しますか？</string>
+    <string name="proxy_delete_subscription_message">「%1$s」と関連ノードをすべて削除しますか？</string>
+    <string name="proxy_test_node">遅延を計測</string>
 </resources>

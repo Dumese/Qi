@@ -22,4 +22,15 @@
     <string name="proxy_sub_interval_hours">Update interval (hours)</string>
     <string name="proxy_sub_via_proxy">Update via proxy</string>
     <string name="proxy_manual_node">Manual node</string>
+    <string name="proxy_status_starting">Starting proxy…</string>
+    <string name="proxy_via_proxy_short">Proxy</string>
+    <string name="proxy_via_direct_short">Direct</string>
+    <string name="proxy_sub_interval_short">Every %1$dh</string>
+    <string name="proxy_manual_group">Manual nodes</string>
+    <string name="proxy_delete">Delete</string>
+    <string name="proxy_edit_subscription">Edit subscription</string>
+    <string name="proxy_refresh_subscription">Refresh subscription</string>
+    <string name="proxy_delete_subscription_title">Delete subscription?</string>
+    <string name="proxy_delete_subscription_message">Delete "%1$s" and all nodes belonging to it?</string>
+    <string name="proxy_test_node">Test latency</string>
 </resources>

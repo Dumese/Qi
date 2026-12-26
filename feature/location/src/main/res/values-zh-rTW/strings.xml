@@ -22,4 +22,13 @@
     <string name="location_clipboard_coords">剪貼簿座標：%1$s</string>
     <string name="location_go">前往</string>
     <string name="location_copied">已複製</string>
+    <string name="location_manual_input">手動輸入座標</string>
+    <string name="location_edit_profile">編輯方案</string>
+    <string name="location_delete">刪除</string>
+    <string name="location_deleted">已刪除定位方案</string>
+    <string name="location_undo">復原</string>
+    <string name="location_key_saved">Key 已儲存</string>
+    <string name="location_toggle_layer">切換向量/影像圖層</string>
+    <string name="location_clear_search">清除搜尋</string>
+    <string name="location_search_empty_hint">找不到地點，海外位置可直接輸入座標。</string>
 </resources>

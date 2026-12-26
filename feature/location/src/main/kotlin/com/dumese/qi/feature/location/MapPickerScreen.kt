@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Bundle
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -28,6 +30,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MyLocation
@@ -52,6 +55,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -59,7 +63,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -120,6 +126,9 @@ class MapPickerViewModel @Inject constructor(
     private val _searchResults = MutableStateFlow<List<PlaceSearchResult>>(emptyList())
     val searchResults: StateFlow<List<PlaceSearchResult>> = _searchResults
 
+    private val _searchEmpty = MutableStateFlow(false)
+    val searchEmpty: StateFlow<Boolean> = _searchEmpty
+
     private val _addressText = MutableStateFlow("")
     val addressText: StateFlow<String> = _addressText
 
@@ -134,10 +143,12 @@ class MapPickerViewModel @Inject constructor(
         val trimmed = query.trim()
         if (trimmed.isEmpty()) {
             _searchResults.value = emptyList()
+            _searchEmpty.value = false
             return
         }
         val parsedCoord = CoordinateParser.parse(trimmed)
         if (parsedCoord != null) {
+            _searchEmpty.value = false
             _searchResults.value = listOf(
                 PlaceSearchResult(
                     name = "%.6f, %.6f".format(parsedCoord.latitude, parsedCoord.longitude),
@@ -168,11 +179,13 @@ class MapPickerViewModel @Inject constructor(
                 }.getOrDefault(emptyList())
             }
             _searchResults.value = results
+            _searchEmpty.value = results.isEmpty()
         }
     }
 
     fun clearResults() {
         _searchResults.value = emptyList()
+        _searchEmpty.value = false
     }
 
     fun reverseGeocode(lat: Double, lng: Double, key: String) {
@@ -244,10 +257,17 @@ internal fun MapPickerRoute(
     val lifecycleOwner = LocalLifecycleOwner.current
     val apiKey by viewModel.effectiveKey.collectAsStateWithLifecycle()
     val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
+    val searchEmpty by viewModel.searchEmpty.collectAsStateWithLifecycle()
     val addressText by viewModel.addressText.collectAsStateWithLifecycle()
     val recommendedTz by viewModel.recommendedTz.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    var bottomCardHeightPx by remember { mutableIntStateOf(0) }
+
+    BackHandler(enabled = searchResults.isNotEmpty() || searchEmpty) {
+        viewModel.clearResults()
+    }
 
     // Tianditu English label layers (eva_w / eia_w) currently return HTTP 418;
     // always use cva_w / cia_w so street and POI labels render reliably.
@@ -298,7 +318,10 @@ internal fun MapPickerRoute(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null)
+                        Icon(
+                            Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(R.string.location_back),
+                        )
                     }
                     Text(
                         text = stringResource(R.string.location_title),
@@ -311,6 +334,7 @@ internal fun MapPickerRoute(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
+                    .imePadding()
                     .padding(24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -379,7 +403,14 @@ internal fun MapPickerRoute(
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.padding(
+                    bottom = with(density) { bottomCardHeightPx.toDp() },
+                ),
+            )
+        },
     ) { innerPadding ->
         Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
             AndroidView(
@@ -439,7 +470,10 @@ internal fun MapPickerRoute(
                         modifier = Modifier.padding(horizontal = 4.dp),
                     ) {
                         IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null)
+                            Icon(
+                                Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = stringResource(R.string.location_back),
+                            )
                         }
                         TextField(
                             value = searchQuery,
@@ -470,8 +504,24 @@ internal fun MapPickerRoute(
                             ),
                             modifier = Modifier.weight(1f),
                         )
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(
+                                onClick = {
+                                    searchQuery = ""
+                                    viewModel.clearResults()
+                                },
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Close,
+                                    contentDescription = stringResource(R.string.location_clear_search),
+                                )
+                            }
+                        }
                         FilledTonalIconButton(onClick = { satellite = !satellite }) {
-                            Icon(Icons.Rounded.Layers, contentDescription = "Toggle layer")
+                            Icon(
+                                Icons.Rounded.Layers,
+                                contentDescription = stringResource(R.string.location_toggle_layer),
+                            )
                         }
                     }
                 }
@@ -521,6 +571,21 @@ internal fun MapPickerRoute(
                             }
                         }
                     }
+                } else if (searchEmpty && searchQuery.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        tonalElevation = 4.dp,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.location_search_empty_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        )
+                    }
                 }
             }
 
@@ -531,7 +596,8 @@ internal fun MapPickerRoute(
                 tonalElevation = 6.dp,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .onSizeChanged { bottomCardHeightPx = it.height },
             ) {
                 Column(
                     modifier = Modifier

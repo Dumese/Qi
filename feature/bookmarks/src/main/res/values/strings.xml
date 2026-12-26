@@ -15,4 +15,16 @@
     <string name="bookmarks_field_url">URL</string>
     <string name="bookmarks_save">Save</string>
     <string name="bookmarks_cancel">Cancel</string>
+    <string name="bookmarks_add">Add</string>
+    <string name="bookmarks_new_bookmark">New bookmark</string>
+    <string name="bookmarks_more_options">More options</string>
+    <string name="bookmarks_move">Move</string>
+    <string name="bookmarks_folder_label">Folder</string>
+    <string name="bookmarks_select_all">Select all</string>
+    <string name="bookmarks_selected_count">%1$d selected</string>
+    <string name="bookmarks_deleted">Bookmark deleted</string>
+    <string name="bookmarks_undo">Undo</string>
+    <string name="bookmarks_delete_folder_title">Delete folder?</string>
+    <string name="bookmarks_delete_folder_message">Delete "%1$s" and all items inside it?</string>
+    <string name="bookmarks_delete_selected_message">Delete %1$d selected items (including any items inside selected folders)?</string>
 </resources>

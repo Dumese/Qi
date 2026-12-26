@@ -59,4 +59,17 @@
     <string name="browser_site_adblock_on">本站开启</string>
     <string name="browser_web_dark_short">深色:%1$s</string>
     <string name="browser_exit">退出</string>
+    <string name="browser_returned_home">已返回起始页</string>
+    <string name="browser_undo">撤销</string>
+    <string name="browser_sniffer">媒体资源</string>
+    <string name="browser_download_link">下载链接</string>
+    <string name="browser_open_image">在新标签打开图片</string>
+    <string name="browser_save_image">保存图片</string>
+    <string name="browser_copy_image_link">复制图片链接</string>
+    <string name="browser_perm_camera">摄像头</string>
+    <string name="browser_perm_microphone">麦克风</string>
+    <string name="browser_perm_protected_media">受保护媒体</string>
+    <string name="browser_proxy_mode_rule">规则</string>
+    <string name="browser_proxy_mode_global">全局</string>
+    <string name="browser_proxy_mode_direct">直连</string>
 </resources>

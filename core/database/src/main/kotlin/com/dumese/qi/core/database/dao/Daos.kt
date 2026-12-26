@@ -68,6 +68,35 @@ interface BookmarkDao {
     @Update
     suspend fun update(entity: BookmarkEntity)
 
+    @Query("SELECT id FROM bookmarks WHERE parentId = :parentId")
+    suspend fun getChildIds(parentId: Long): List<Long>
+
+    @Query("DELETE FROM bookmarks WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("UPDATE bookmarks SET parentId = :parentId WHERE id IN (:ids)")
+    suspend fun updateParent(ids: List<Long>, parentId: Long?)
+
+    @Transaction
+    suspend fun deleteSubtree(rootId: Long) {
+        val toDelete = ArrayDeque<Long>()
+        val visited = mutableSetOf<Long>()
+        toDelete.add(rootId)
+        while (toDelete.isNotEmpty()) {
+            val current = toDelete.removeFirst()
+            if (!visited.add(current)) continue
+            getChildIds(current).forEach { childId ->
+                if (childId !in visited) toDelete.add(childId)
+            }
+            deleteById(current)
+        }
+    }
+
+    @Transaction
+    suspend fun deleteSubtrees(rootIds: List<Long>) {
+        rootIds.forEach { deleteSubtree(it) }
+    }
+
     @Query("DELETE FROM bookmarks WHERE id = :id OR parentId = :id")
     suspend fun deleteByIdOrChildren(id: Long)
 

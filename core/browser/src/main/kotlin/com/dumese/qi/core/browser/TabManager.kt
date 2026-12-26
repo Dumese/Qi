@@ -5,36 +5,27 @@ import android.app.ActivityManager
 import android.content.Context
 import android.content.MutableContextWrapper
 import android.graphics.Bitmap
-import android.os.Bundle
-import android.os.Parcel
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
 import android.webkit.WebStorage
 import android.webkit.WebView
-import androidx.webkit.ProxyConfig
-import androidx.webkit.ProxyController
-import androidx.webkit.ScriptHandler
-import androidx.webkit.ServiceWorkerClientCompat
-import androidx.webkit.ServiceWorkerControllerCompat
+import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.dumese.qi.core.adblock.AdBlockEngine
-import com.dumese.qi.core.adblock.AdResourceType
 import com.dumese.qi.core.common.dispatcher.IoDispatcher
 import com.dumese.qi.core.common.dispatcher.MainDispatcher
 import com.dumese.qi.core.common.url.ResolvedInput
 import com.dumese.qi.core.common.url.UrlResolver
 import com.dumese.qi.core.location.LocationSpoofer
 import com.dumese.qi.core.location.SiteLocationRule
-import com.dumese.qi.core.model.ProxyMode
-import com.dumese.qi.core.model.ProxyRuntimeState
 import com.dumese.qi.core.model.SearchEngine
 import com.dumese.qi.core.model.SiteSetting
 import com.dumese.qi.core.model.TabSessionRecord
 import com.dumese.qi.core.model.UserSettings
+import com.dumese.qi.core.sniffer.DefaultResourceSniffer
 import com.dumese.qi.core.sniffer.ResourceSniffer
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
@@ -51,7 +42,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayInputStream
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -94,6 +84,9 @@ interface TabManager {
     fun loadInput(input: String, searchEngine: SearchEngine)
     fun loadUrl(url: String)
     fun goHome()
+    fun undoGoHome(): Boolean
+    fun getActiveUserAgent(): String
+    fun getCookiesForUrl(url: String, isIncognito: Boolean): String
     fun reload()
     fun stopLoading()
     fun toggleDesktopMode()
@@ -140,9 +133,11 @@ class MultiTabManager @Inject constructor(
     @Volatile
     private var currentProxyState: ProxyBridgeState = ProxyBridgeState()
 
-    private val locationScriptHandlers = mutableMapOf<String, ScriptHandler>()
-    private val webrtcScriptHandlers = mutableMapOf<String, ScriptHandler>()
-    private val cosmeticScriptHandlers = mutableMapOf<String, ScriptHandler>()
+    private val scriptCoordinator = TabScriptCoordinator(
+        adBlockEngine = adBlockEngine,
+        locationSpoofer = locationSpoofer,
+        runtimeConfig = runtimeConfig,
+    )
 
     private val maxActiveWebViews: Int by lazy {
         val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
@@ -152,6 +147,7 @@ class MultiTabManager @Inject constructor(
     private val webViews = LinkedHashMap<String, WebView>(4, 0.75f, true)
     private val savedStateBlobs = mutableMapOf<String, ByteArray>()
     private var lastClosedTab: ClosedTabSnapshot? = null
+    private var lastHomeSnapshot: ClosedTabSnapshot? = null
     private var persistJob: Job? = null
 
     private val initialTab = TabState(id = newTabId())
@@ -180,47 +176,14 @@ class MultiTabManager @Inject constructor(
     override val incognitoIsolationLimited: StateFlow<Boolean> = _incognitoIsolationLimited.asStateFlow()
 
     init {
-        installServiceWorkerInterceptor()
+        installServiceWorkerInterceptor(
+            adBlockEngine = adBlockEngine,
+            resourceSniffer = resourceSniffer,
+            activeTabProvider = { _activeTabState.value },
+            onBlocked = { tabId -> updateTab(tabId) { it.copy(blockedCount = it.blockedCount + 1) } },
+        )
         observeRuntimeConfigs()
         restoreSessionIfEnabled()
-    }
-
-    private fun installServiceWorkerInterceptor() {
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_BASIC_USAGE) ||
-            !WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_SHOULD_INTERCEPT_REQUEST)
-        ) {
-            return
-        }
-        runCatching {
-            val controller = ServiceWorkerControllerCompat.getInstance()
-            controller.setServiceWorkerClient(
-                object : ServiceWorkerClientCompat() {
-                    override fun shouldInterceptRequest(request: WebResourceRequest): WebResourceResponse? {
-                        val url = request.url?.toString().orEmpty()
-                        if (url.isEmpty() || (!url.startsWith("http://") && !url.startsWith("https://"))) {
-                            return null
-                        }
-                        val activeState = _activeTabState.value
-                        val accept = request.requestHeaders?.get("Accept")
-                            ?: request.requestHeaders?.get("accept")
-                            ?: ""
-                        if (adBlockEngine.shouldBlock(url, activeState.url, AdResourceType.Other)) {
-                            updateTab(activeState.id) { it.copy(blockedCount = it.blockedCount + 1) }
-                            return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
-                        }
-                        resourceSniffer.observeRequest(
-                            tabId = activeState.id,
-                            url = url,
-                            mimeType = accept.substringBefore(',').trim(),
-                            pageUrl = activeState.url,
-                            referer = activeState.url,
-                            headers = request.requestHeaders.orEmpty(),
-                        )
-                        return null
-                    }
-                },
-            )
-        }
     }
 
     private fun observeRuntimeConfigs() {
@@ -263,7 +226,7 @@ class MultiTabManager @Inject constructor(
             runtimeConfig.proxyState.collect { state ->
                 currentProxyState = state
                 withContext(mainDispatcher) {
-                    applyWebViewProxyOverride(state)
+                    scriptCoordinator.applyWebViewProxyOverride(state)
                     applyWebRtcScriptsToAllWebViews()
                 }
             }
@@ -281,31 +244,6 @@ class MultiTabManager @Inject constructor(
         }
     }
 
-    private fun applyWebViewProxyOverride(state: ProxyBridgeState) {
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) return
-        val controller = ProxyController.getInstance()
-        val port = state.activePort
-        val shouldProxy = state.runtimeState == ProxyRuntimeState.Running &&
-            state.mode != ProxyMode.Direct &&
-            port != null
-        runCatching {
-            if (shouldProxy && port != null) {
-                val config = ProxyConfig.Builder()
-                    .addProxyRule("socks://127.0.0.1:$port")
-                    .addBypassRule("localhost")
-                    .addBypassRule("127.*")
-                    .addBypassRule("10.*")
-                    .addBypassRule("192.168.*")
-                    .addBypassRule("172.16.*")
-                    .addBypassRule("<-loopback>")
-                    .build()
-                controller.setProxyOverride(config, { it.run() }, {})
-            } else {
-                controller.clearProxyOverride({ it.run() }, {})
-            }
-        }
-    }
-
     private fun applyPoliciesToAllWebViews() {
         val settings = currentSettings
         webViews.forEach { (tabId, wv) ->
@@ -317,59 +255,18 @@ class MultiTabManager @Inject constructor(
             webViewFactory.applyWebDarkMode(wv, settings.webDarkMode, siteSetting?.forceDark)
             val effectiveDesktop = siteSetting?.desktopMode ?: tab.isDesktopMode
             webViewFactory.applyDesktopMode(wv, effectiveDesktop, appContext)
-            applyWebRtcScript(tabId, wv)
+            scriptCoordinator.applyWebRtcScript(tabId, wv, settings, currentProxyState)
         }
     }
 
     private fun applyWebRtcScriptsToAllWebViews() {
-        webViews.forEach { (tabId, wv) -> applyWebRtcScript(tabId, wv) }
-    }
-
-    private fun applyWebRtcScript(tabId: String, webView: WebView) {
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
-        webrtcScriptHandlers.remove(tabId)?.remove()
-        val shouldProtect = currentSettings.webRtcLeakProtection &&
-            currentProxyState.runtimeState == ProxyRuntimeState.Running &&
-            currentProxyState.mode != ProxyMode.Direct
-        if (shouldProtect) {
-            runCatching {
-                val handler = WebViewCompat.addDocumentStartJavaScript(
-                    webView,
-                    runtimeConfig.webRtcAntiLeakJs,
-                    setOf("*"),
-                )
-                webrtcScriptHandlers[tabId] = handler
-            }
+        webViews.forEach { (tabId, wv) ->
+            scriptCoordinator.applyWebRtcScript(tabId, wv, currentSettings, currentProxyState)
         }
     }
 
     private fun applyLocationScriptsToAllWebViews() {
-        webViews.forEach { (tabId, wv) -> applyLocationScript(tabId, wv) }
-    }
-
-    private fun applyLocationScript(tabId: String, webView: WebView) {
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
-        locationScriptHandlers.remove(tabId)?.remove()
-        val script = locationSpoofer.currentScript() ?: return
-        runCatching {
-            val handler = WebViewCompat.addDocumentStartJavaScript(webView, script, setOf("*"))
-            locationScriptHandlers[tabId] = handler
-        }
-    }
-
-    private fun applyCosmeticScriptForUrl(tabId: String, webView: WebView, url: String) {
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
-        cosmeticScriptHandlers.remove(tabId)?.remove()
-        val css = adBlockEngine.getCosmeticCss(url)
-        if (css.isBlank()) return
-        val escaped = css.replace("\\", "\\\\").replace("'", "\\'")
-        val js = "(function(){function inject(){if(document.getElementById('__qi_ab_css'))return;var s=document.createElement('style');s.id='__qi_ab_css';s.textContent='$escaped';(document.head||document.documentElement).appendChild(s);}if(document.head||document.documentElement){inject();}else{document.addEventListener('DOMContentLoaded',inject);}})();"
-        runCatching {
-            val host = UrlResolver.extractHost(url)
-            val rules = if (host.isNotBlank() && !host.contains('/')) setOf("https://$host", "http://$host", "*") else setOf("*")
-            val handler = WebViewCompat.addDocumentStartJavaScript(webView, js, rules)
-            cosmeticScriptHandlers[tabId] = handler
-        }
+        webViews.forEach { (tabId, wv) -> scriptCoordinator.applyLocationScript(tabId, wv) }
     }
 
     private fun restoreSessionIfEnabled() {
@@ -389,7 +286,7 @@ class MultiTabManager @Inject constructor(
                     parentId = rec.parentId,
                     groupId = rec.groupId,
                     lastActiveAt = rec.lastActiveAt,
-                    securityState = securityStateFor(rec.url),
+                    securityState = securityStateForUrl(rec.url),
                     isIncognito = false,
                     isDesktopMode = rec.isDesktopMode,
                 )
@@ -436,12 +333,14 @@ class MultiTabManager @Inject constructor(
                     webViewFactory.applyWebDarkMode(wv, currentSettings.webDarkMode, siteSetting?.forceDark)
                     val effectiveDesktop = siteSetting?.desktopMode ?: (_tabs.value.firstOrNull { it.id == tab.id }?.isDesktopMode ?: false)
                     webViewFactory.applyDesktopMode(wv, effectiveDesktop, appContext)
-                    applyCosmeticScriptForUrl(tab.id, wv, url)
+                    scriptCoordinator.applyCosmeticScriptForUrl(tab.id, wv, url)
                 }
             },
             onPageFinishedCallback = { url, title ->
                 webViews[tab.id]?.let { wv ->
-                    samplePageThemeColor(tab.id, wv)
+                    samplePageThemeColor(wv) { argb ->
+                        updateTab(tab.id) { it.copy(themeColorArgb = argb) }
+                    }
                 }
                 val current = _tabs.value.firstOrNull { it.id == tab.id }
                 if (current != null &&
@@ -539,7 +438,7 @@ class MultiTabManager @Inject constructor(
             onDownload = { url, userAgent, contentDisposition, mimeType, contentLength ->
                 val cookie = runCatching {
                     val cm = if (tab.isIncognito && webViewFactory.supportsMultiProfile) {
-                        androidx.webkit.ProfileStore.getInstance()
+                        ProfileStore.getInstance()
                             .getProfile(WebViewFactory.INCOGNITO_PROFILE_NAME)
                             ?.cookieManager
                             ?: CookieManager.getInstance()
@@ -565,69 +464,20 @@ class MultiTabManager @Inject constructor(
         webViews[tab.id] = created
         webViewFactory.applyWebDarkMode(created, currentSettings.webDarkMode, initialSite?.forceDark)
 
-        // Long-press hit-test menu for links and images
-        created.setOnLongClickListener { view ->
-            val wv = view as? WebView ?: return@setOnLongClickListener false
-            val result = wv.hitTestResult
-            when (result.type) {
-                WebView.HitTestResult.SRC_ANCHOR_TYPE -> {
-                    val url = result.extra.orEmpty()
-                    if (url.isNotBlank()) {
-                        _requests.tryEmit(
-                            BrowserRequest.LongPress(
-                                type = LongPressTargetType.Link,
-                                url = url,
-                                isIncognito = tab.isIncognito,
-                            ),
-                        )
-                        true
-                    } else false
-                }
-                WebView.HitTestResult.IMAGE_TYPE -> {
-                    val imgUrl = result.extra.orEmpty()
-                    if (imgUrl.isNotBlank()) {
-                        _requests.tryEmit(
-                            BrowserRequest.LongPress(
-                                type = LongPressTargetType.Image,
-                                url = imgUrl,
-                                imageUrl = imgUrl,
-                                isIncognito = tab.isIncognito,
-                            ),
-                        )
-                        true
-                    } else false
-                }
-                WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> {
-                    val msg = android.os.Handler(android.os.Looper.getMainLooper()).obtainMessage()
-                    wv.requestFocusNodeHref(msg)
-                    val imgUrl = result.extra.orEmpty()
-                    val href = msg.data?.getString("url").orEmpty().ifBlank { imgUrl }
-                    if (imgUrl.isNotBlank() || href.isNotBlank()) {
-                        _requests.tryEmit(
-                            BrowserRequest.LongPress(
-                                type = LongPressTargetType.ImageLink,
-                                url = href,
-                                imageUrl = imgUrl,
-                                isIncognito = tab.isIncognito,
-                            ),
-                        )
-                        true
-                    } else false
-                }
-                else -> false
-            }
+        attachLongPressListener(created, tab.isIncognito) { req ->
+            _requests.tryEmit(req)
         }
 
         // Inject DocumentStart scripts (virtual location + WebRTC + cosmetic CSS + DOM media scanner)
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            applyLocationScript(tab.id, created)
-            applyWebRtcScript(tab.id, created)
+            scriptCoordinator.applyLocationScript(tab.id, created)
+            scriptCoordinator.applyWebRtcScript(tab.id, created, currentSettings, currentProxyState)
             if (tab.url.isNotBlank()) {
-                applyCosmeticScriptForUrl(tab.id, created, tab.url)
+                scriptCoordinator.applyCosmeticScriptForUrl(tab.id, created, tab.url)
             }
             WebViewCompat.addDocumentStartJavaScript(
                 created,
-                com.dumese.qi.core.sniffer.DefaultResourceSniffer.DOM_SCAN_JS,
+                DefaultResourceSniffer.DOM_SCAN_JS,
                 setOf("*"),
             )
         }
@@ -654,7 +504,7 @@ class MultiTabManager @Inject constructor(
         // Restore history stack if previously evicted/persisted, otherwise load URL
         val savedBlob = savedStateBlobs.remove(tab.id)
         if (savedBlob != null) {
-            val bundle = unmarshallBundle(savedBlob)
+            val bundle = unmarshallWebViewBundle(savedBlob, javaClass.classLoader)
             val restored = if (bundle != null) created.restoreState(bundle) else null
             if (restored == null && tab.url.isNotBlank()) {
                 loadUrlWithHeaders(created, tab.url)
@@ -682,7 +532,7 @@ class MultiTabManager @Inject constructor(
             val evictWv = oldestEntry.value
             val tab = _tabs.value.firstOrNull { it.id == evictId }
             if (tab != null && !tab.isIncognito) {
-                captureBundle(evictWv)?.let { savedStateBlobs[evictId] = it }
+                captureWebViewBundle(evictWv)?.let { savedStateBlobs[evictId] = it }
             }
             destroyWebView(evictId)
         }
@@ -726,7 +576,7 @@ class MultiTabManager @Inject constructor(
             val wv = webViews[id] ?: return@forEach
             val tab = _tabs.value.firstOrNull { it.id == id }
             if (tab != null && !tab.isIncognito) {
-                captureBundle(wv)?.let { savedStateBlobs[id] = it }
+                captureWebViewBundle(wv)?.let { savedStateBlobs[id] = it }
             }
             destroyWebView(id)
         }
@@ -745,7 +595,7 @@ class MultiTabManager @Inject constructor(
             url = url,
             parentId = parentId,
             lastActiveAt = System.currentTimeMillis(),
-            securityState = securityStateFor(url),
+            securityState = securityStateForUrl(url),
             isIncognito = isIncognito,
             isLoading = url.isNotBlank(),
             progress = if (url.isNotBlank()) 10 else 0,
@@ -778,7 +628,7 @@ class MultiTabManager @Inject constructor(
 
         val closing = currentList[index]
         val wv = webViews[tabId]
-        val blob = if (!closing.isIncognito && wv != null) captureBundle(wv) else savedStateBlobs[tabId]
+        val blob = if (!closing.isIncognito && wv != null) captureWebViewBundle(wv) else savedStateBlobs[tabId]
         lastClosedTab = ClosedTabSnapshot(closing, blob, index)
 
         destroyWebView(tabId)
@@ -884,6 +734,9 @@ class MultiTabManager @Inject constructor(
     override fun loadUrl(url: String) {
         if (UrlResolver.isBlockedMainFrameScheme(url)) return
         val active = _activeTabState.value
+        if (lastHomeSnapshot?.state?.id == active.id) {
+            lastHomeSnapshot = null
+        }
         val host = UrlResolver.extractHost(url)
         updateTab(active.id) { state ->
             state.copy(
@@ -894,7 +747,7 @@ class MultiTabManager @Inject constructor(
                 sslErrorUrl = null,
                 sslErrorMessage = null,
                 isLocationSpoofed = locationSpoofer.isSpoofingActiveForHost(host),
-                securityState = securityStateFor(url),
+                securityState = securityStateForUrl(url),
             )
         }
         val wv = getOrCreateWebView(_activeTabState.value, loadInitialUrl = false)
@@ -904,6 +757,11 @@ class MultiTabManager @Inject constructor(
 
     override fun goHome() {
         val active = _activeTabState.value
+        if (!active.isNewTab) {
+            val wv = webViews[active.id]
+            val blob = if (!active.isIncognito && wv != null) captureWebViewBundle(wv) else savedStateBlobs[active.id]
+            lastHomeSnapshot = ClosedTabSnapshot(active, blob, index = 0)
+        }
         destroyWebView(active.id)
         savedStateBlobs.remove(active.id)
         thumbnailStore.remove(active.id, active.isIncognito)
@@ -916,6 +774,43 @@ class MultiTabManager @Inject constructor(
             )
         }
         schedulePersistSession()
+    }
+
+    override fun undoGoHome(): Boolean {
+        val snapshot = lastHomeSnapshot ?: return false
+        lastHomeSnapshot = null
+        if (_tabs.value.none { it.id == snapshot.state.id }) return false
+        snapshot.stateBlob?.let { savedStateBlobs[snapshot.state.id] = it }
+        updateTab(snapshot.state.id) { snapshot.state.copy(lastActiveAt = System.currentTimeMillis()) }
+        _activeTabId.value = snapshot.state.id
+        _activeTabState.value = snapshot.state.copy(lastActiveAt = System.currentTimeMillis())
+        schedulePersistSession()
+        return true
+    }
+
+    override fun getActiveUserAgent(): String {
+        val wv = webViews[_activeTabId.value]
+        return runCatching {
+            wv?.settings?.userAgentString?.takeIf { it.isNotBlank() }
+                ?: WebSettings.getDefaultUserAgent(appContext)
+        }.getOrDefault("")
+    }
+
+    override fun getCookiesForUrl(url: String, isIncognito: Boolean): String {
+        return runCatching {
+            val cm = if (isIncognito && webViewFactory.supportsMultiProfile) {
+                ProfileStore.getInstance()
+                    .getProfile(WebViewFactory.INCOGNITO_PROFILE_NAME)
+                    ?.cookieManager
+                    ?: return ""
+            } else if (isIncognito) {
+                // 不支持多 Profile 时禁止回退读取普通模式 Cookie，避免隐私串号
+                return ""
+            } else {
+                CookieManager.getInstance()
+            }
+            cm.getCookie(url).orEmpty()
+        }.getOrDefault("")
     }
 
     override fun reload() {
@@ -1098,9 +993,7 @@ class MultiTabManager @Inject constructor(
     }
 
     private fun destroyWebView(tabId: String) {
-        locationScriptHandlers.remove(tabId)?.remove()
-        webrtcScriptHandlers.remove(tabId)?.remove()
-        cosmeticScriptHandlers.remove(tabId)?.remove()
+        scriptCoordinator.clearTabHandlers(tabId)
         webViews.remove(tabId)?.let { wv ->
             (wv.parent as? ViewGroup)?.removeView(wv)
             wv.stopLoading()
@@ -1109,103 +1002,5 @@ class MultiTabManager @Inject constructor(
         }
     }
 
-    private fun captureBundle(webView: WebView): ByteArray? {
-        return try {
-            val bundle = Bundle()
-            webView.saveState(bundle) ?: return null
-            val parcel = Parcel.obtain()
-            try {
-                parcel.writeBundle(bundle)
-                parcel.marshall()
-            } finally {
-                parcel.recycle()
-            }
-        } catch (_: Throwable) {
-            null
-        }
-    }
-
-    private fun unmarshallBundle(bytes: ByteArray): Bundle? {
-        return try {
-            val parcel = Parcel.obtain()
-            try {
-                parcel.unmarshall(bytes, 0, bytes.size)
-                parcel.setDataPosition(0)
-                parcel.readBundle(javaClass.classLoader)
-            } finally {
-                parcel.recycle()
-            }
-        } catch (_: Throwable) {
-            null
-        }
-    }
-
-    private fun samplePageThemeColor(tabId: String, webView: WebView) {
-        webView.evaluateJavascript(THEME_COLOR_JS) { raw ->
-            val cleaned = raw?.trim()?.trim('"')?.takeIf { it.isNotBlank() && it != "null" }
-            val argb = cleaned?.let(::parseCssColorToArgb)
-            updateTab(tabId) { it.copy(themeColorArgb = argb) }
-        }
-    }
-
-    private fun parseCssColorToArgb(css: String): Int? {
-        val s = css.trim().lowercase()
-        if (s.isEmpty() || s == "transparent") return null
-        if (s.startsWith("#")) {
-            val hex = s.removePrefix("#")
-            val expanded = when (hex.length) {
-                3 -> "${hex[0]}${hex[0]}${hex[1]}${hex[1]}${hex[2]}${hex[2]}"
-                6 -> hex
-                8 -> hex.take(6)
-                else -> return null
-            }
-            val rgb = expanded.toIntOrNull(16) ?: return null
-            return (0xFF000000.toInt() or rgb)
-        }
-        val match = RGB_COLOR_REGEX.matchEntire(s) ?: return null
-        val r = match.groupValues[1].toIntOrNull()?.coerceIn(0, 255) ?: return null
-        val g = match.groupValues[2].toIntOrNull()?.coerceIn(0, 255) ?: return null
-        val b = match.groupValues[3].toIntOrNull()?.coerceIn(0, 255) ?: return null
-        val aStr = match.groupValues[4]
-        val a = if (aStr.isBlank()) 1f else (aStr.toFloatOrNull() ?: 1f)
-        if (a < 0.85f) return null
-        return android.graphics.Color.rgb(r, g, b)
-    }
-
-    private fun securityStateFor(url: String): SecurityState = when {
-        url.startsWith("https://", ignoreCase = true) -> SecurityState.Secure
-        url.startsWith("http://", ignoreCase = true) -> SecurityState.Insecure
-        else -> SecurityState.None
-    }
-
     private fun newTabId(): String = UUID.randomUUID().toString()
-
-    companion object {
-        private val RGB_COLOR_REGEX = Regex(
-            "^rgba?\\(\\s*(\\d+)\\s*,\\s*(\\d+)\\s*,\\s*(\\d+)(?:\\s*,\\s*([0-9.]+))?\\s*\\)$",
-        )
-        private const val THEME_COLOR_JS = """
-            (function() {
-                var isDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-                var metas = document.querySelectorAll('meta[name="theme-color" i]');
-                var fallback = null;
-                for (var i = 0; i < metas.length; i++) {
-                    var content = (metas[i].getAttribute('content') || '').trim();
-                    if (!content) continue;
-                    var media = (metas[i].getAttribute('media') || '').trim();
-                    if (media) {
-                        if (window.matchMedia && window.matchMedia(media).matches) return content;
-                    } else if (!fallback) {
-                        fallback = content;
-                    }
-                }
-                if (fallback) return fallback;
-                var bodyBg = document.body ? getComputedStyle(document.body).backgroundColor : '';
-                if (bodyBg && bodyBg !== 'transparent' && bodyBg.indexOf('rgba(0, 0, 0, 0)') === -1) return bodyBg;
-                var docBg = document.documentElement ? getComputedStyle(document.documentElement).backgroundColor : '';
-                if (docBg && docBg !== 'transparent' && docBg.indexOf('rgba(0, 0, 0, 0)') === -1) return docBg;
-                return isDark ? '#1c1b1f' : '#ffffff';
-            })();
-        """
-    }
 }

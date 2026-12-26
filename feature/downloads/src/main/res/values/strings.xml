@@ -26,4 +26,26 @@
     <string name="downloads_status_merging">Merging…</string>
     <string name="downloads_status_failed">Failed</string>
     <string name="downloads_non_resumable">Non-resumable</string>
+    <string name="downloads_search">Search downloads</string>
+    <string name="downloads_search_hint">Search file name or URL</string>
+    <string name="downloads_close_search">Close search</string>
+    <string name="downloads_more_options">More options</string>
+    <string name="downloads_no_results">No matching downloads</string>
+    <string name="downloads_tab_completed_count">Completed %1$d</string>
+    <string name="downloads_open_folder">Open downloads folder</string>
+    <string name="downloads_clear_completed">Clear completed records</string>
+    <string name="downloads_clear_completed_message">Remove all completed download records? Downloaded files will be kept.</string>
+    <string name="downloads_select_all">Select all</string>
+    <string name="downloads_selected_count">%1$d selected</string>
+    <string name="downloads_delete_selected_message">Delete %1$d selected records?</string>
+    <string name="downloads_filename_optional">File name (optional)</string>
+    <string name="downloads_paste">Paste</string>
+    <string name="downloads_via_proxy">Will download via built-in proxy</string>
+    <string name="downloads_cancel_task">Cancel download</string>
+    <string name="downloads_cancel_confirm_title">Cancel download?</string>
+    <string name="downloads_cancel_confirm_message">Cancel "%1$s" and discard downloaded progress?</string>
+    <string name="downloads_ts_fallback_notice">MP4 remux failed; saved as TS file.</string>
+    <string name="downloads_eta_hm">%1$dh %2$dm left</string>
+    <string name="downloads_eta_ms">%1$dm %2$ds left</string>
+    <string name="downloads_eta_s">%1$ds left</string>
 </resources>

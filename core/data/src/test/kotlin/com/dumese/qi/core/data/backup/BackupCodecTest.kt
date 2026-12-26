@@ -25,6 +25,28 @@ class BackupCodecTest {
     }
 
     @Test
+    fun `netscape bookmark export and import preserves folder hierarchy`() {
+        val original = listOf(
+            Bookmark(id = 1, parentId = null, isFolder = true, title = "Dev & Tools", position = 0, createdAt = 1_700_000_000_000L),
+            Bookmark(id = 2, parentId = 1, isFolder = true, title = "Android", position = 0, createdAt = 1_700_000_001_000L),
+            Bookmark(id = 3, parentId = 2, isFolder = false, title = "Docs", url = "https://developer.android.com", position = 0, createdAt = 1_700_000_002_000L),
+            Bookmark(id = 4, parentId = null, isFolder = false, title = "Root Link", url = "https://example.org", position = 1, createdAt = 1_700_000_003_000L),
+        )
+        val html = NetscapeBookmarkCodec.export(original)
+        assertTrue(html.contains("<H3"))
+        val tree = NetscapeBookmarkCodec.importTree(html)
+        assertEquals(2, tree.size)
+        val devFolder = tree.first { it.isFolder }
+        assertEquals("Dev & Tools", devFolder.title)
+        val androidFolder = devFolder.children.single()
+        assertTrue(androidFolder.isFolder)
+        assertEquals("Android", androidFolder.title)
+        assertEquals("https://developer.android.com", androidFolder.children.single().url)
+        val rootLink = tree.first { !it.isFolder }
+        assertEquals("https://example.org", rootLink.url)
+    }
+
+    @Test
     fun `json backup encode and decode roundtrip`() {
         val payload = BackupPayload(
             schemaVersion = 1,

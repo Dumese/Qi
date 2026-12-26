@@ -59,4 +59,17 @@
     <string name="browser_web_dark_follow">アプリに合わせる</string>
     <string name="browser_web_dark_on">オン</string>
     <string name="browser_web_dark_off">オフ</string>
+    <string name="browser_returned_home">スタートページに戻りました</string>
+    <string name="browser_undo">元に戻す</string>
+    <string name="browser_sniffer">メディアリソース</string>
+    <string name="browser_download_link">リンクをダウンロード</string>
+    <string name="browser_open_image">新しいタブで画像を開く</string>
+    <string name="browser_save_image">画像を保存</string>
+    <string name="browser_copy_image_link">画像リンクをコピー</string>
+    <string name="browser_perm_camera">カメラ</string>
+    <string name="browser_perm_microphone">マイク</string>
+    <string name="browser_perm_protected_media">保護されたメディア</string>
+    <string name="browser_proxy_mode_rule">ルール</string>
+    <string name="browser_proxy_mode_global">グローバル</string>
+    <string name="browser_proxy_mode_direct">ダイレクト</string>
 </resources>

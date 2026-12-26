@@ -13,6 +13,7 @@ import com.dumese.qi.core.browser.TabState
 import com.dumese.qi.core.common.url.UrlResolver
 import com.dumese.qi.core.data.repository.BookmarkRepository
 import com.dumese.qi.core.data.repository.HistoryRepository
+import com.dumese.qi.core.data.repository.ProxyRepository
 import com.dumese.qi.core.data.repository.SearchEngineRepository
 import com.dumese.qi.core.data.repository.SiteSettingRepository
 import com.dumese.qi.core.data.repository.UserSettingsRepository
@@ -37,6 +38,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
@@ -79,6 +81,7 @@ class BrowserViewModel @Inject constructor(
     private val searchEngineRepository: SearchEngineRepository,
     private val adBlockEngine: AdBlockEngine,
     private val proxyController: ProxyController,
+    private val proxyRepository: ProxyRepository,
     private val downloadManager: DownloadManager,
     private val resourceSniffer: ResourceSniffer,
 ) : ViewModel() {
@@ -274,8 +277,9 @@ class BrowserViewModel @Inject constructor(
         viewModelScope.launch {
             val existing = siteSettingRepository.get(host) ?: SiteSetting(host = host)
             val nextEnabled = !existing.adBlockEnabled
-            siteSettingRepository.upsert(existing.copy(adBlockEnabled = nextEnabled))
             adBlockEngine.setSiteWhitelisted(host, !nextEnabled)
+            siteSettingRepository.upsert(existing.copy(adBlockEnabled = nextEnabled))
+            tabManager.reload()
         }
     }
 
@@ -292,12 +296,28 @@ class BrowserViewModel @Inject constructor(
         }
     }
 
-    fun toggleProxyFromMenu() {
-        if (proxyController.status.value.runtimeState == ProxyRuntimeState.Running) {
+    fun toggleProxyFromMenu(onNeedProxyPage: () -> Unit = {}) {
+        val currentState = proxyController.status.value.runtimeState
+        if (currentState == ProxyRuntimeState.Starting) return
+        if (currentState == ProxyRuntimeState.Running) {
             proxyController.stop()
-        } else {
-            // Proxy page manages node list; navigate there if stopped without active core
-            proxyController.setMode(proxyController.status.value.mode)
+            return
+        }
+        viewModelScope.launch {
+            val nodes = proxyRepository.getNodes()
+            val savedProxy = uiState.value.proxyStatus
+            if (nodes.isEmpty() || !savedProxy.coreAvailable) {
+                onNeedProxyPage()
+            } else {
+                val persisted = userSettingsRepository.userSettings.first().proxy
+                val mode = if (savedProxy.activePort != null) savedProxy.mode else persisted.mode
+                val selectedId = savedProxy.selectedNodeId ?: persisted.selectedNodeId
+                val preferredNode = selectedId?.let { id -> nodes.firstOrNull { it.id == id } }
+                if (preferredNode != null) {
+                    proxyController.selectNode(preferredNode)
+                }
+                proxyController.start(nodes, mode)
+            }
         }
     }
 
@@ -367,10 +387,16 @@ class BrowserViewModel @Inject constructor(
         tabManager.closeTab(tabManager.activeTabId.value)
     }
 
-    fun goHome() {
+    fun goHome(): Boolean {
         closeMenu()
         closeAddressBar()
+        val hadPage = !uiState.value.tab.isNewTab
         tabManager.goHome()
+        return hadPage
+    }
+
+    fun undoGoHome() {
+        tabManager.undoGoHome()
     }
 
     fun toggleCurrentBookmark(onResult: (Boolean) -> Unit) {

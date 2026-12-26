@@ -1,49 +1,58 @@
 package com.dumese.qi.feature.history
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.Surface
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.ui.draw.clip
-import com.dumese.qi.core.ui.component.ChromeCardPosition
-import com.dumese.qi.core.ui.component.chromeCardPosition
-import com.dumese.qi.core.ui.component.chromeCardShape
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
@@ -51,17 +60,27 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -73,16 +92,25 @@ import androidx.navigation3.runtime.NavKey
 import com.dumese.qi.core.data.repository.HistoryRepository
 import com.dumese.qi.core.model.ClearTimeRange
 import com.dumese.qi.core.model.HistoryEntry
+import com.dumese.qi.core.ui.component.ChromePopupMenu
+import com.dumese.qi.core.ui.component.ChromePopupMenuItem
 import com.dumese.qi.core.ui.component.QiEmptyState
+import com.dumese.qi.core.ui.component.chromeCardPosition
+import com.dumese.qi.core.ui.component.chromeCardShape
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
-import java.text.SimpleDateFormat
+import java.text.DateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -94,9 +122,14 @@ data object HistoryNavKey : NavKey
 fun EntryProviderScope<NavKey>.historyEntries(
     onBack: () -> Unit = {},
     onOpenUrl: (String) -> Unit = {},
+    onOpenUrlInNewTab: (url: String, incognito: Boolean) -> Unit = { url, _ -> onOpenUrl(url) },
 ) {
     entry<HistoryNavKey> {
-        HistoryRoute(onBack = onBack, onOpenUrl = onOpenUrl)
+        HistoryRoute(
+            onBack = onBack,
+            onOpenUrl = onOpenUrl,
+            onOpenUrlInNewTab = onOpenUrlInNewTab,
+        )
     }
 }
 
@@ -117,6 +150,7 @@ data class HistoryUiState(
     val isSearching: Boolean = false,
 )
 
+@OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 @HiltViewModel
 class HistoryViewModel @Inject constructor(
     private val historyRepository: HistoryRepository,
@@ -125,21 +159,27 @@ class HistoryViewModel @Inject constructor(
     private val searchQuery = MutableStateFlow("")
     private val isSearching = MutableStateFlow(false)
 
+    // 搜索态走 Room FTS 全表检索，避免仅在最近 500 条内存中过滤
+    private val entriesFlow = combine(
+        searchQuery.debounce(150L),
+        isSearching,
+    ) { query, searching ->
+        if (searching && query.isNotBlank()) query.trim() else ""
+    }.flatMapLatest { trimmedQuery ->
+        if (trimmedQuery.isNotEmpty()) {
+            flow { emit(historyRepository.search(trimmedQuery, limit = 200)) }
+        } else {
+            historyRepository.observeRecent()
+        }
+    }
+
     val uiState: StateFlow<HistoryUiState> = combine(
-        historyRepository.observeRecent(),
+        entriesFlow,
         searchQuery,
         isSearching,
     ) { entries, query, searching ->
-        val filtered = if (searching && query.isNotBlank()) {
-            val q = query.trim().lowercase()
-            entries.filter {
-                it.title.lowercase().contains(q) || it.url.lowercase().contains(q)
-            }
-        } else {
-            entries
-        }
         HistoryUiState(
-            groups = groupHistoryByDate(filtered),
+            groups = groupHistoryByDate(entries),
             searchQuery = query,
             isSearching = searching,
         )
@@ -168,9 +208,16 @@ class HistoryViewModel @Inject constructor(
         }
     }
 
-    fun clearHistory(range: ClearTimeRange) {
+    fun restoreEntry(entry: HistoryEntry) {
+        viewModelScope.launch {
+            historyRepository.restore(entry)
+        }
+    }
+
+    fun clearHistory(range: ClearTimeRange, onDone: () -> Unit = {}) {
         viewModelScope.launch {
             historyRepository.clear(range)
+            onDone()
         }
     }
 }
@@ -188,7 +235,7 @@ internal fun groupHistoryByDate(
         set(Calendar.MILLISECOND, 0)
     }.timeInMillis
     val yesterdayStart = todayStart - 24L * 60L * 60L * 1000L
-    val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+    val dateFormat = DateFormat.getDateInstance(DateFormat.MEDIUM, Locale.getDefault())
 
     return entries.groupBy { entry ->
         when {
@@ -204,14 +251,53 @@ internal fun groupHistoryByDate(
 internal fun HistoryRoute(
     onBack: () -> Unit,
     onOpenUrl: (String) -> Unit,
+    onOpenUrlInNewTab: (url: String, incognito: Boolean) -> Unit,
     viewModel: HistoryViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val searchFocusRequester = remember { FocusRequester() }
+    val timeFormat = remember { DateFormat.getTimeInstance(DateFormat.SHORT, Locale.getDefault()) }
+
     var showClearDialog by remember { mutableStateOf(false) }
+
+    val deletedText = stringResource(R.string.history_deleted)
+    val clearedText = stringResource(R.string.history_cleared)
+    val undoText = stringResource(R.string.history_undo)
+    val copiedText = stringResource(R.string.history_copied)
+
+    BackHandler(enabled = uiState.isSearching) {
+        viewModel.closeSearch()
+    }
+
+    LaunchedEffect(uiState.isSearching) {
+        if (uiState.isSearching) {
+            searchFocusRequester.requestFocus()
+            keyboardController?.show()
+        }
+    }
+
+    fun deleteWithUndo(entry: HistoryEntry) {
+        viewModel.deleteEntry(entry.id)
+        scope.launch {
+            val res = snackbarHostState.showSnackbar(
+                message = deletedText,
+                actionLabel = undoText,
+                duration = SnackbarDuration.Short,
+            )
+            if (res == SnackbarResult.ActionPerformed) {
+                viewModel.restoreEntry(entry)
+            }
+        }
+    }
 
     val pageBackground = MaterialTheme.colorScheme.surfaceContainer
     Scaffold(
         containerColor = pageBackground,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -230,13 +316,17 @@ internal fun HistoryRoute(
                                 onValueChange = viewModel::updateSearchQuery,
                                 placeholder = { Text(stringResource(R.string.history_search_hint)) },
                                 singleLine = true,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(onSearch = { keyboardController?.hide() }),
                                 colors = TextFieldDefaults.colors(
                                     focusedContainerColor = Color.Transparent,
                                     unfocusedContainerColor = Color.Transparent,
                                     focusedIndicatorColor = Color.Transparent,
                                     unfocusedIndicatorColor = Color.Transparent,
                                 ),
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(searchFocusRequester),
                             )
                         } else {
                             Text(stringResource(R.string.history_title))
@@ -257,7 +347,15 @@ internal fun HistoryRoute(
                 },
                 actions = {
                     if (uiState.isSearching) {
-                        IconButton(onClick = viewModel::closeSearch) {
+                        IconButton(
+                            onClick = {
+                                if (uiState.searchQuery.isNotEmpty()) {
+                                    viewModel.updateSearchQuery("")
+                                } else {
+                                    viewModel.closeSearch()
+                                }
+                            },
+                        ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
                                 contentDescription = stringResource(R.string.history_close_search),
@@ -270,7 +368,10 @@ internal fun HistoryRoute(
                                 contentDescription = stringResource(R.string.history_search),
                             )
                         }
-                        IconButton(onClick = { showClearDialog = true }) {
+                        IconButton(
+                            onClick = { showClearDialog = true },
+                            enabled = uiState.groups.isNotEmpty(),
+                        ) {
                             Icon(
                                 imageVector = Icons.Rounded.DeleteOutline,
                                 contentDescription = stringResource(R.string.history_clear),
@@ -288,37 +389,19 @@ internal fun HistoryRoute(
                 } else {
                     stringResource(R.string.history_empty)
                 },
-                modifier = Modifier.padding(innerPadding),
+                modifier = Modifier
+                    .padding(innerPadding)
+                    .imePadding(),
             )
         } else {
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding),
+                    .padding(innerPadding)
+                    .imePadding(),
                 contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                if (!uiState.isSearching) {
-                    item(key = "clear_banner") {
-                        val shape = chromeCardShape(ChromeCardPosition.Single)
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp)
-                                .clip(shape)
-                                .clickable { showClearDialog = true },
-                            shape = shape,
-                            color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                        ) {
-                            Text(
-                                text = stringResource(R.string.history_clear),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
-                            )
-                        }
-                    }
-                }
                 uiState.groups.forEach { group ->
                     stickyHeader(key = group.key.toString()) {
                         val headerText = when (val key = group.key) {
@@ -333,80 +416,159 @@ internal fun HistoryRoute(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .background(pageBackground)
-                                .padding(start = 28.dp, end = 28.dp, top = 18.dp, bottom = 6.dp),
+                                .padding(start = 28.dp, end = 28.dp, top = 16.dp, bottom = 6.dp),
                         )
                     }
                     itemsIndexed(items = group.entries, key = { _, e -> e.id }) { idx, entry ->
+                        var showMenu by remember { mutableStateOf(false) }
                         val shape = chromeCardShape(chromeCardPosition(idx, group.entries.size))
                         val dismissState = rememberSwipeToDismissBoxState()
                         LaunchedEffect(dismissState.currentValue) {
                             if (dismissState.currentValue == SwipeToDismissBoxValue.EndToStart) {
-                                viewModel.deleteEntry(entry.id)
+                                deleteWithUndo(entry)
                             }
                         }
                         SwipeToDismissBox(
                             state = dismissState,
                             enableDismissFromStartToEnd = false,
-                            backgroundContent = {},
+                            backgroundContent = {
+                                val isSwiping = dismissState.targetValue == SwipeToDismissBoxValue.EndToStart
+                                val iconScale by animateFloatAsState(
+                                    targetValue = if (isSwiping) 1.1f else 0.85f,
+                                    label = "history_swipe_icon",
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clip(shape)
+                                        .background(MaterialTheme.colorScheme.errorContainer)
+                                        .padding(end = 24.dp),
+                                    contentAlignment = Alignment.CenterEnd,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.scale(iconScale),
+                                    )
+                                }
+                            },
                             modifier = Modifier
                                 .animateItem()
                                 .padding(horizontal = 16.dp),
                         ) {
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(shape)
-                                    .clickable { onOpenUrl(entry.url) },
-                                shape = shape,
-                                color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                            ) {
-                                Row(
+                            Box {
+                                Surface(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
+                                        .clip(shape)
+                                        .combinedClickable(
+                                            onClick = { onOpenUrl(entry.url) },
+                                            onLongClick = { showMenu = true },
+                                        ),
+                                    shape = shape,
+                                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
                                 ) {
-                                    Box(
+                                    Row(
                                         modifier = Modifier
-                                            .size(40.dp)
-                                            .background(
-                                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                                shape = RoundedCornerShape(10.dp),
-                                            ),
-                                        contentAlignment = Alignment.Center,
+                                            .fillMaxWidth()
+                                            .padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.History,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(20.dp),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(40.dp)
+                                                .background(
+                                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                    shape = RoundedCornerShape(10.dp),
+                                                ),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.History,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(20.dp),
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(14.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = entry.title,
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                Text(
+                                                    text = entry.url,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                                Text(
+                                                    text = timeFormat.format(Date(entry.lastVisitAt)),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                )
+                                            }
+                                        }
+                                        IconButton(onClick = { deleteWithUndo(entry) }) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = stringResource(R.string.history_delete_item),
+                                                modifier = Modifier.size(18.dp),
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
                                     }
-                                    Spacer(modifier = Modifier.width(14.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = entry.title,
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Text(
-                                            text = entry.url,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                    IconButton(onClick = { viewModel.deleteEntry(entry.id) }) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Close,
-                                            contentDescription = stringResource(R.string.history_clear),
-                                            modifier = Modifier.size(18.dp),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
+                                }
+                                ChromePopupMenu(
+                                    expanded = showMenu,
+                                    onDismissRequest = { showMenu = false },
+                                    minWidth = 200.dp,
+                                ) {
+                                    ChromePopupMenuItem(
+                                        text = stringResource(R.string.history_open_new_tab),
+                                        leadingIcon = Icons.Rounded.Add,
+                                        onClick = {
+                                            showMenu = false
+                                            onOpenUrlInNewTab(entry.url, false)
+                                        },
+                                    )
+                                    ChromePopupMenuItem(
+                                        text = stringResource(R.string.history_open_incognito),
+                                        leadingIcon = Icons.Rounded.VisibilityOff,
+                                        onClick = {
+                                            showMenu = false
+                                            onOpenUrlInNewTab(entry.url, true)
+                                        },
+                                    )
+                                    ChromePopupMenuItem(
+                                        text = stringResource(R.string.history_copy_link),
+                                        leadingIcon = Icons.Rounded.ContentCopy,
+                                        onClick = {
+                                            showMenu = false
+                                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                            cm?.setPrimaryClip(ClipData.newPlainText("URL", entry.url))
+                                            scope.launch { snackbarHostState.showSnackbar(copiedText) }
+                                        },
+                                    )
+                                    ChromePopupMenuItem(
+                                        text = stringResource(R.string.history_delete_item),
+                                        leadingIcon = Icons.Rounded.DeleteOutline,
+                                        onClick = {
+                                            showMenu = false
+                                            deleteWithUndo(entry)
+                                        },
+                                    )
                                 }
                             }
                         }
@@ -422,7 +584,7 @@ internal fun HistoryRoute(
             onDismissRequest = { showClearDialog = false },
             title = { Text(stringResource(R.string.history_clear)) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     ClearTimeRange.entries.forEach { range ->
                         val label = when (range) {
                             ClearTimeRange.LastHour -> stringResource(R.string.history_range_last_hour)
@@ -432,13 +594,18 @@ internal fun HistoryRoute(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { selectedRange = range }
-                                .padding(vertical = 6.dp),
+                                .heightIn(min = 48.dp)
+                                .selectable(
+                                    selected = selectedRange == range,
+                                    onClick = { selectedRange = range },
+                                    role = Role.RadioButton,
+                                )
+                                .padding(horizontal = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             RadioButton(
                                 selected = selectedRange == range,
-                                onClick = { selectedRange = range },
+                                onClick = null,
                             )
                             Text(text = label, modifier = Modifier.padding(start = 8.dp))
                         }
@@ -448,7 +615,9 @@ internal fun HistoryRoute(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        viewModel.clearHistory(selectedRange)
+                        viewModel.clearHistory(selectedRange) {
+                            scope.launch { snackbarHostState.showSnackbar(clearedText) }
+                        }
                         showClearDialog = false
                     },
                 ) {

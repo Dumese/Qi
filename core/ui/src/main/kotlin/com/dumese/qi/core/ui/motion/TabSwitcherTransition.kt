@@ -120,13 +120,16 @@ fun estimateTabCardRect(
 ): Rect = with(density) {
     val outerPad = 12.dp.toPx()
     val gap = 12.dp.toPx()
+    val minCardWidth = 160.dp.toPx()
     val topBarHeight = 56.dp.toPx()
     val topGridPad = 8.dp.toPx()
-    val cardWidth = ((screenWidthPx - outerPad * 2f - gap) / 2f).coerceAtLeast(1f)
+    val availableWidth = (screenWidthPx - outerPad * 2f).coerceAtLeast(1f)
+    val columnCount = ((availableWidth + gap) / (minCardWidth + gap)).toInt().coerceAtLeast(1)
+    val cardWidth = ((availableWidth - gap * (columnCount - 1)) / columnCount).coerceAtLeast(1f)
     val cardHeight = cardWidth / 0.75f
     val safeIndex = indexInSection.coerceAtLeast(0)
-    val col = safeIndex % 2
-    val row = safeIndex / 2
+    val col = safeIndex % columnCount
+    val row = safeIndex / columnCount
     val left = outerPad + col * (cardWidth + gap)
     val top = statusBarHeightPx + topBarHeight + topGridPad + row * (cardHeight + gap)
     Rect(left = left, top = top, right = left + cardWidth, bottom = top + cardHeight)

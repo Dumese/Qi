@@ -15,4 +15,16 @@
     <string name="bookmarks_field_url">网址</string>
     <string name="bookmarks_save">保存</string>
     <string name="bookmarks_cancel">取消</string>
+    <string name="bookmarks_add">添加</string>
+    <string name="bookmarks_new_bookmark">新建书签</string>
+    <string name="bookmarks_more_options">更多选项</string>
+    <string name="bookmarks_move">移动</string>
+    <string name="bookmarks_folder_label">所在文件夹</string>
+    <string name="bookmarks_select_all">全选</string>
+    <string name="bookmarks_selected_count">已选 %1$d 项</string>
+    <string name="bookmarks_deleted">已删除书签</string>
+    <string name="bookmarks_undo">撤销</string>
+    <string name="bookmarks_delete_folder_title">删除文件夹？</string>
+    <string name="bookmarks_delete_folder_message">确定删除“%1$s”及其包含的所有内容吗？</string>
+    <string name="bookmarks_delete_selected_message">确定删除选中的 %1$d 项吗（包含文件夹内的全部内容）？</string>
 </resources>

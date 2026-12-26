@@ -16,4 +16,20 @@
     <string name="sniffer_download_started">ダウンロードに追加しました</string>
     <string name="sniffer_download_threads">スレッド数：%1$d</string>
     <string name="sniffer_via_proxy">内蔵プロキシ経由でダウンロード</string>
+    <string name="sniffer_filter_all_count">すべて %1$d</string>
+    <string name="sniffer_view_downloads">表示</string>
+    <string name="sniffer_filename_label">ファイル名</string>
+    <string name="sniffer_type_video">動画</string>
+    <string name="sniffer_type_audio">音声</string>
+    <string name="sniffer_type_image">画像</string>
+    <string name="sniffer_live_badge">ライブ</string>
+    <string name="sniffer_live_no_download">ライブ配信はダウンロード非対応です</string>
+    <string name="sniffer_stream_default">標準ストリーム</string>
+    <string name="sniffer_aspect_ratio">アスペクト比</string>
+    <string name="sniffer_rotate_screen">画面を回転</string>
+    <string name="sniffer_resize_fit">フィット</string>
+    <string name="sniffer_resize_zoom">拡大トリミング</string>
+    <string name="sniffer_resize_fill">引き伸ばし</string>
+    <string name="sniffer_player_error">再生に失敗しました</string>
+    <string name="sniffer_retry">再試行</string>
 </resources>

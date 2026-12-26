@@ -15,4 +15,16 @@
     <string name="bookmarks_field_url">網址</string>
     <string name="bookmarks_save">儲存</string>
     <string name="bookmarks_cancel">取消</string>
+    <string name="bookmarks_add">新增</string>
+    <string name="bookmarks_new_bookmark">新增書籤</string>
+    <string name="bookmarks_more_options">更多選項</string>
+    <string name="bookmarks_move">移動</string>
+    <string name="bookmarks_folder_label">所屬資料夾</string>
+    <string name="bookmarks_select_all">全選</string>
+    <string name="bookmarks_selected_count">已選 %1$d 項</string>
+    <string name="bookmarks_deleted">已刪除書籤</string>
+    <string name="bookmarks_undo">復原</string>
+    <string name="bookmarks_delete_folder_title">刪除資料夾？</string>
+    <string name="bookmarks_delete_folder_message">確定刪除「%1$s」及其包含的所有內容嗎？</string>
+    <string name="bookmarks_delete_selected_message">確定刪除選取的 %1$d 項嗎（包含資料夾內的全部內容）？</string>
 </resources>

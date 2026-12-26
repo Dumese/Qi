@@ -10,53 +10,29 @@ import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import android.view.WindowManager
-import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsTopHeight
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -74,17 +50,16 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.dumese.qi.core.ui.motion.LocalTabSwitcherTransition
 import com.dumese.qi.core.ui.motion.TabTransitionSpec
 import com.dumese.qi.core.ui.motion.captureViewportSnapshotAsync
 import com.dumese.qi.core.ui.motion.estimateTabCardRect
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
@@ -97,15 +72,12 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dumese.qi.core.browser.BackHistoryItem
 import com.dumese.qi.core.browser.BrowserRequest
-import com.dumese.qi.core.browser.SecurityState
 import com.dumese.qi.core.common.url.UrlResolver
 import com.dumese.qi.core.designsystem.theme.QiTheme
-import com.dumese.qi.core.download.DownloadFileNameResolver
 import com.dumese.qi.core.model.SearchEngine
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun BrowserRoute(
     onOpenTabs: () -> Unit,
@@ -130,19 +102,6 @@ internal fun BrowserRoute(
     val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-
-    // Apply FLAG_SECURE while viewing incognito tabs (when enabled in settings)
-    val shouldSecureWindow = uiState.tab.isIncognito && uiState.incognitoSecureFlag
-    DisposableEffect(window, shouldSecureWindow) {
-        if (window != null && shouldSecureWindow) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            onDispose {
-                window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            }
-        } else {
-            onDispose {}
-        }
-    }
 
     // Attach Activity context to retained WebView wrapper and forward pause/resume
     DisposableEffect(activity, lifecycleOwner) {
@@ -272,6 +231,8 @@ internal fun BrowserRoute(
     val copiedMessage = stringResource(R.string.browser_copied)
     val bookmarkAddedMessage = stringResource(R.string.browser_bookmark_added)
     val bookmarkRemovedMessage = stringResource(R.string.browser_bookmark_removed)
+    val returnedHomeMessage = stringResource(R.string.browser_returned_home)
+    val undoLabel = stringResource(R.string.browser_undo)
 
     fun copyUrl(url: String) {
         if (url.isBlank()) return
@@ -323,7 +284,21 @@ internal fun BrowserRoute(
             onSubmitInput = viewModel::submitInput,
             onCopyUrl = { copyUrl(uiState.tab.url) },
             onShareUrl = { shareUrl(uiState.tab.url, uiState.tab.title) },
-            onHomeClick = viewModel::goHome,
+            onHomeClick = {
+                val hadPage = viewModel.goHome()
+                if (hadPage) {
+                    scope.launch {
+                        val res = snackbarHostState.showSnackbar(
+                            message = returnedHomeMessage,
+                            actionLabel = undoLabel,
+                            duration = androidx.compose.material3.SnackbarDuration.Short,
+                        )
+                        if (res == SnackbarResult.ActionPerformed) {
+                            viewModel.undoGoHome()
+                        }
+                    }
+                }
+            },
             onBackClick = { viewModel.goBack() },
             onGetBackHistory = viewModel::getBackHistory,
             onNavigateHistory = viewModel::navigateHistoryBySteps,
@@ -447,7 +422,15 @@ internal fun BrowserRoute(
             onToggleDesktopMode = viewModel::toggleDesktopMode,
             onToggleSiteAdBlock = viewModel::toggleAdBlockForCurrentSite,
             onCycleWebDarkMode = viewModel::cycleWebDarkMode,
-            onToggleProxy = viewModel::toggleProxyFromMenu,
+            onToggleProxy = {
+                viewModel.toggleProxyFromMenu {
+                    viewModel.closeMenu()
+                    scope.launch {
+                        kotlinx.coroutines.delay(185L)
+                        onOpenProxy()
+                    }
+                }
+            },
             onOpenProxy = {
                 viewModel.closeMenu()
                 scope.launch {
@@ -474,303 +457,140 @@ internal fun BrowserRoute(
             },
         )
 
-        // External app confirmation dialog
         pendingExternalApp?.let { ext ->
-            var alwaysAllow by remember(ext) { mutableStateOf(false) }
-            AlertDialog(
-                onDismissRequest = { pendingExternalApp = null },
-                title = { Text(stringResource(R.string.browser_external_app_title)) },
-                text = {
-                    Column {
-                        Text(stringResource(R.string.browser_external_app_message, ext.appLabel))
-                        if (ext.host.isNotBlank()) {
-                            androidx.compose.foundation.layout.Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(top = 8.dp),
-                            ) {
-                                androidx.compose.material3.Checkbox(
-                                    checked = alwaysAllow,
-                                    onCheckedChange = { alwaysAllow = it },
-                                )
-                                Text(text = ext.host)
-                            }
-                        }
+            ExternalAppDialog(
+                request = ext,
+                onAllow = { alwaysAllow ->
+                    if (alwaysAllow && ext.host.isNotBlank()) {
+                        viewModel.allowExternalAppForHost(ext.host)
+                    }
+                    pendingExternalApp = null
+                    try {
+                        context.startActivity(ext.intent)
+                    } catch (_: Exception) {
+                        // Ignore if app vanished
                     }
                 },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            if (alwaysAllow && ext.host.isNotBlank()) {
-                                viewModel.allowExternalAppForHost(ext.host)
-                            }
-                            pendingExternalApp = null
-                            try {
-                                context.startActivity(ext.intent)
-                            } catch (_: Exception) {
-                                // Ignore if app vanished
-                            }
-                        },
-                    ) {
-                        Text(stringResource(R.string.browser_allow))
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { pendingExternalApp = null }) {
-                        Text(stringResource(R.string.browser_cancel))
-                    }
-                },
+                onDismiss = { pendingExternalApp = null },
             )
         }
 
-        // Chrome 风格底部抽屉：长按链接/图片菜单
         pendingLongPress?.let { lp ->
-            val targetUrl = lp.url.ifBlank { lp.imageUrl }
-            val hasImage = lp.imageUrl.isNotBlank()
-            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-            ModalBottomSheet(
-                onDismissRequest = { pendingLongPress = null },
-                sheetState = sheetState,
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(bottom = 16.dp),
-                ) {
-                    Text(
-                        text = targetUrl,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-                    )
-                    HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
-                    )
-                    SheetActionRow(stringResource(R.string.browser_new_tab)) {
-                        pendingLongPress = null
-                        viewModel.openUrlInNewTab(targetUrl, isIncognito = lp.isIncognito)
+            LongPressSheet(
+                request = lp,
+                onOpenInNewTab = { url, isIncognito ->
+                    pendingLongPress = null
+                    viewModel.openUrlInNewTab(url, isIncognito = isIncognito)
+                },
+                onCopyUrl = { url ->
+                    pendingLongPress = null
+                    copyUrl(url)
+                },
+                onShareUrl = { url ->
+                    pendingLongPress = null
+                    shareUrl(url, "")
+                },
+                onDownload = { url, isIncognito ->
+                    pendingLongPress = null
+                    viewModel.enqueueSimpleDownload(url, isIncognito) {
+                        scope.launch { snackbarHostState.showSnackbar(downloadStartedMessage) }
                     }
-                    SheetActionRow(stringResource(R.string.browser_new_incognito_tab)) {
-                        pendingLongPress = null
-                        viewModel.openUrlInNewTab(targetUrl, isIncognito = true)
-                    }
-                    SheetActionRow(stringResource(R.string.browser_copy)) {
-                        pendingLongPress = null
-                        copyUrl(targetUrl)
-                    }
-                    SheetActionRow(stringResource(R.string.browser_share)) {
-                        pendingLongPress = null
-                        shareUrl(targetUrl, "")
-                    }
-                    SheetActionRow(stringResource(R.string.browser_download_start)) {
-                        pendingLongPress = null
-                        val dlUrl = if (hasImage) lp.imageUrl else targetUrl
-                        viewModel.enqueueSimpleDownload(dlUrl, lp.isIncognito) {
-                            scope.launch {
-                                snackbarHostState.showSnackbar(downloadStartedMessage)
-                            }
-                        }
-                    }
-                }
-            }
+                },
+                onDismiss = { pendingLongPress = null },
+            )
         }
 
-        // Web permission confirmation dialog
         pendingWebPermission?.let { perm ->
-            val androidPermissions = remember(perm) {
-                buildList {
-                    if (PermissionRequest.RESOURCE_VIDEO_CAPTURE in perm.resources) {
-                        add(Manifest.permission.CAMERA)
+            WebPermissionDialog(
+                permission = perm,
+                onAllow = { androidPermissions ->
+                    pendingWebPermission = null
+                    val missing = androidPermissions.filter {
+                        ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
                     }
-                    if (PermissionRequest.RESOURCE_AUDIO_CAPTURE in perm.resources) {
-                        add(Manifest.permission.RECORD_AUDIO)
+                    if (missing.isEmpty()) {
+                        perm.request.grant(perm.resources.toTypedArray())
+                    } else {
+                        pendingRuntimePermissionAction = { granted ->
+                            if (granted) perm.request.grant(perm.resources.toTypedArray())
+                            else perm.request.deny()
+                        }
+                        runtimePermissionLauncher.launch(missing.toTypedArray())
                     }
-                }.distinct()
-            }
-            val label = remember(perm) {
-                perm.resources.joinToString(", ") { res ->
-                    when (res) {
-                        PermissionRequest.RESOURCE_VIDEO_CAPTURE -> "Camera"
-                        PermissionRequest.RESOURCE_AUDIO_CAPTURE -> "Microphone"
-                        PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID -> "Protected Media"
-                        else -> res
-                    }
-                }
-            }
-            AlertDialog(
-                onDismissRequest = {
+                },
+                onDeny = {
                     perm.request.deny()
                     pendingWebPermission = null
                 },
-                title = { Text(stringResource(R.string.browser_permission_title)) },
-                text = { Text(stringResource(R.string.browser_permission_message, perm.origin, label)) },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            pendingWebPermission = null
-                            val missing = androidPermissions.filter {
-                                ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
-                            }
-                            if (missing.isEmpty()) {
-                                perm.request.grant(perm.resources.toTypedArray())
-                            } else {
-                                pendingRuntimePermissionAction = { granted ->
-                                    if (granted) perm.request.grant(perm.resources.toTypedArray())
-                                    else perm.request.deny()
-                                }
-                                runtimePermissionLauncher.launch(missing.toTypedArray())
-                            }
-                        },
-                    ) {
-                        Text(stringResource(R.string.browser_allow))
-                    }
-                },
-                dismissButton = {
-                    TextButton(
-                        onClick = {
-                            perm.request.deny()
-                            pendingWebPermission = null
-                        },
-                    ) {
-                        Text(stringResource(R.string.browser_deny))
-                    }
-                },
             )
         }
 
-        // Geolocation permission confirmation dialog
         pendingGeolocation?.let { geo ->
-            AlertDialog(
-                onDismissRequest = {
+            GeolocationDialog(
+                request = geo,
+                onAllow = {
+                    pendingGeolocation = null
+                    val fineGranted = ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                    ) == PackageManager.PERMISSION_GRANTED
+                    val coarseGranted = ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.ACCESS_COARSE_LOCATION,
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (fineGranted || coarseGranted) {
+                        geo.callback.invoke(geo.origin, true, false)
+                    } else {
+                        pendingRuntimePermissionAction = { granted ->
+                            geo.callback.invoke(geo.origin, granted, false)
+                        }
+                        runtimePermissionLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION,
+                            ),
+                        )
+                    }
+                },
+                onDeny = {
                     geo.callback.invoke(geo.origin, false, false)
                     pendingGeolocation = null
                 },
-                title = { Text(stringResource(R.string.browser_permission_title)) },
-                text = { Text(stringResource(R.string.browser_location_message, geo.origin)) },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            pendingGeolocation = null
-                            val fineGranted = ContextCompat.checkSelfPermission(
-                                context,
-                                Manifest.permission.ACCESS_FINE_LOCATION,
-                            ) == PackageManager.PERMISSION_GRANTED
-                            val coarseGranted = ContextCompat.checkSelfPermission(
-                                context,
-                                Manifest.permission.ACCESS_COARSE_LOCATION,
-                            ) == PackageManager.PERMISSION_GRANTED
-                            if (fineGranted || coarseGranted) {
-                                geo.callback.invoke(geo.origin, true, false)
-                            } else {
-                                pendingRuntimePermissionAction = { granted ->
-                                    geo.callback.invoke(geo.origin, granted, false)
-                                }
-                                runtimePermissionLauncher.launch(
-                                    arrayOf(
-                                        Manifest.permission.ACCESS_FINE_LOCATION,
-                                        Manifest.permission.ACCESS_COARSE_LOCATION,
-                                    ),
-                                )
-                            }
-                        },
-                    ) {
-                        Text(stringResource(R.string.browser_allow))
-                    }
-                },
-                dismissButton = {
-                    TextButton(
-                        onClick = {
-                            geo.callback.invoke(geo.origin, false, false)
-                            pendingGeolocation = null
-                        },
-                    ) {
-                        Text(stringResource(R.string.browser_deny))
-                    }
-                },
             )
         }
 
-        // New download dialog
         pendingDownload?.let { dl ->
-            var fileName by remember(dl) {
-                mutableStateOf(
-                    DownloadFileNameResolver.resolve(
-                        contentDisposition = dl.contentDisposition,
-                        url = dl.url,
-                        mimeType = dl.mimeType,
-                    ),
-                )
-            }
-            var threadCount by remember(dl) { mutableIntStateOf(uiState.downloadThreads.coerceIn(1, 16)) }
-            AlertDialog(
-                onDismissRequest = { pendingDownload = null },
-                title = { Text(stringResource(R.string.browser_new_download_title)) },
-                text = {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        OutlinedTextField(
-                            value = fileName,
-                            onValueChange = { fileName = it },
-                            label = { Text(stringResource(R.string.browser_download_filename)) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Text(
-                            text = stringResource(R.string.browser_download_threads, threadCount),
-                            modifier = Modifier.padding(top = 12.dp),
-                        )
-                        Slider(
-                            value = threadCount.toFloat(),
-                            onValueChange = { threadCount = it.roundToInt().coerceIn(1, 16) },
-                            valueRange = 1f..16f,
-                            steps = 14,
-                        )
-                    }
-                },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            val req = dl
-                            val name = fileName
-                            val threads = threadCount
-                            pendingDownload = null
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                                ContextCompat.checkSelfPermission(
-                                    context,
-                                    Manifest.permission.POST_NOTIFICATIONS,
-                                ) != PackageManager.PERMISSION_GRANTED
-                            ) {
-                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            }
-                            viewModel.startDownload(req, name, threads) {
-                                scope.launch {
-                                    val res = snackbarHostState.showSnackbar(
-                                        message = downloadStartedMessage,
-                                        actionLabel = downloadViewAction,
-                                    )
-                                    if (res == SnackbarResult.ActionPerformed) {
-                                        onOpenDownloads()
-                                    }
-                                }
-                            }
-                        },
+            NewDownloadDialog(
+                request = dl,
+                defaultThreads = uiState.downloadThreads,
+                onStart = { name, threads ->
+                    pendingDownload = null
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.POST_NOTIFICATIONS,
+                        ) != PackageManager.PERMISSION_GRANTED
                     ) {
-                        Text(stringResource(R.string.browser_download_start))
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                    viewModel.startDownload(dl, name, threads) {
+                        scope.launch {
+                            val res = snackbarHostState.showSnackbar(
+                                message = downloadStartedMessage,
+                                actionLabel = downloadViewAction,
+                            )
+                            if (res == SnackbarResult.ActionPerformed) {
+                                onOpenDownloads()
+                            }
+                        }
                     }
                 },
-                dismissButton = {
-                    TextButton(onClick = { pendingDownload = null }) {
-                        Text(stringResource(R.string.browser_cancel))
-                    }
-                },
+                onDismiss = { pendingDownload = null },
             )
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun BrowserScreen(
     uiState: BrowserUiState,
@@ -915,6 +735,7 @@ internal fun BrowserScreen(
                         )
                     }
                     webView != null -> {
+                        val estimatedToolbarPx = with(LocalDensity.current) { 58.dp.toPx() }
                         WebViewContainer(
                             webView = webView,
                             onScrollDelta = { dy, scrollY ->
@@ -929,8 +750,18 @@ internal fun BrowserScreen(
                             },
                             modifier = Modifier
                                 .fillMaxSize()
-                                .offset {
-                                    IntOffset(0, (toolbarHeightPx - toolbarOffsetPx).roundToInt())
+                                .layout { measurable, constraints ->
+                                    val effectiveHeight = if (toolbarHeightPx > 0f) toolbarHeightPx else estimatedToolbarPx
+                                    val topGap = (effectiveHeight - toolbarOffsetPx)
+                                        .roundToInt()
+                                        .coerceIn(0, constraints.maxHeight)
+                                    val contentHeight = (constraints.maxHeight - topGap).coerceAtLeast(0)
+                                    val placeable = measurable.measure(
+                                        constraints.copy(minHeight = contentHeight, maxHeight = contentHeight),
+                                    )
+                                    layout(constraints.maxWidth, constraints.maxHeight) {
+                                        placeable.place(0, topGap)
+                                    }
                                 },
                         )
                     }
@@ -1045,64 +876,11 @@ internal fun BrowserScreen(
     }
 
     if (showSiteInfoDialog) {
-        val securityLabel = when (uiState.tab.securityState) {
-            SecurityState.Secure -> stringResource(R.string.browser_secure)
-            SecurityState.Insecure -> stringResource(R.string.browser_insecure)
-            SecurityState.Error -> stringResource(R.string.browser_ssl_error_title)
-            SecurityState.None -> ""
-        }
-        val infoSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { showSiteInfoDialog = false },
-            sheetState = infoSheetState,
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 24.dp, vertical = 12.dp),
-            ) {
-                Text(
-                    text = UrlResolver.extractHost(uiState.tab.url).ifBlank { uiState.tab.url },
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                if (securityLabel.isNotBlank()) {
-                    Text(
-                        text = securityLabel,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                }
-                Text(
-                    text = pluralStringResource(R.plurals.browser_blocked_count, uiState.tab.blockedCount, uiState.tab.blockedCount),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(modifier = Modifier.height(16.dp))
-            }
-        }
-    }
-}
-
-@Composable
-private fun SheetActionRow(
-    label: String,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 24.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
+        SiteInfoSheet(
+            url = uiState.tab.url,
+            securityState = uiState.tab.securityState,
+            blockedCount = uiState.tab.blockedCount,
+            onDismiss = { showSiteInfoDialog = false },
         )
     }
 }
