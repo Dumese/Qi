@@ -3,6 +3,7 @@ package com.dumese.qi.core.browser
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.Configuration
+import android.view.ContextThemeWrapper
 import android.webkit.CookieManager
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -29,12 +30,29 @@ class WebViewFactory @Inject constructor() {
         isIncognito: Boolean,
         settingsSnapshot: UserSettings = UserSettings(),
         isDesktopMode: Boolean = false,
+        siteForceDark: Boolean? = null,
         incognitoBlockThirdPartyCookies: Boolean = true,
         webViewClient: QiWebViewClient,
         webChromeClient: QiWebChromeClient,
         onDownload: (url: String, userAgent: String, contentDisposition: String, mimeType: String, contentLength: Long) -> Unit,
     ): WebView {
-        return WebView(context).apply {
+        val appIsDark = resolveAppIsDark(context, settingsSnapshot.themeMode)
+        val webDarkeningActive = siteForceDark ?: when (settingsSnapshot.webDarkMode) {
+            WebDarkMode.Off -> false
+            WebDarkMode.ForceDark -> true
+            WebDarkMode.FollowApp -> appIsDark
+        }
+        val webViewContext = if (webDarkeningActive) {
+            val configuration = Configuration(context.resources.configuration).apply {
+                uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
+                    Configuration.UI_MODE_NIGHT_YES
+            }
+            ContextThemeWrapper(context.createConfigurationContext(configuration), R.style.Theme_Qi_WebViewDark)
+        } else {
+            context
+        }
+
+        return WebView(webViewContext).apply {
             val webViewInstance = this
 
             // Multi-Profile MUST be set before any URL loading or Cookie/Settings access
@@ -86,8 +104,8 @@ class WebViewFactory @Inject constructor() {
             applyWebDarkMode(
                 webView = webViewInstance,
                 webDarkMode = settingsSnapshot.webDarkMode,
-                siteForceDark = null,
-                appIsDark = resolveAppIsDark(context, settingsSnapshot.themeMode),
+                siteForceDark = siteForceDark,
+                appIsDark = appIsDark,
             )
             if (isDesktopMode) {
                 applyDesktopMode(webViewInstance, enabled = true, context = context)
@@ -185,12 +203,11 @@ class WebViewFactory @Inject constructor() {
         }
     }
 
-    fun deleteIncognitoProfile() {
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
-            runCatching {
-                ProfileStore.getInstance().deleteProfile(INCOGNITO_PROFILE_NAME)
-            }
-        }
+    fun deleteIncognitoProfile(): Boolean {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) return false
+        return runCatching {
+            ProfileStore.getInstance().deleteProfile(INCOGNITO_PROFILE_NAME)
+        }.getOrDefault(false)
     }
 
     companion object {

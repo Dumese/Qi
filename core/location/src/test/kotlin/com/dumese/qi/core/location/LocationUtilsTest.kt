@@ -57,6 +57,9 @@ class LocationUtilsTest {
         assertTrue(script.contains("ja-JP"))
         assertTrue(script.contains("navigator.geolocation.getCurrentPosition"))
         assertTrue(script.contains("Date.prototype.getTimezoneOffset"))
+        assertTrue(script.contains("Date.prototype.toLocaleString"))
+        assertTrue(script.contains("Date.prototype.toLocaleDateString"))
+        assertTrue(script.contains("Date.prototype.toLocaleTimeString"))
     }
 
     @Test

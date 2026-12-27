@@ -9,7 +9,7 @@
     <string name="proxy_sub_url">订阅链接</string>
     <string name="proxy_save">保存</string>
     <string name="proxy_cancel">取消</string>
-    <string name="proxy_status_on">代理运行中</string>
+    <string name="proxy_status_on">代理核心运行中</string>
     <string name="proxy_status_off">代理已关闭</string>
     <string name="proxy_status_error">代理错误</string>
     <string name="proxy_mode_rule">规则</string>
@@ -38,7 +38,9 @@
     <string name="proxy_subscription_refresh_failed_reason">订阅更新失败（%1$s），已保留原有节点。</string>
     <string name="proxy_allow_pin_sha256_title">允许 pinSHA256 跳过证书校验</string>
     <string name="proxy_allow_pin_sha256_desc">兼容携带 pinSHA256 的 Hysteria2 节点，开启后会跳过 TLS 证书校验（存在中间人风险），默认关闭。</string>
-    <string name="proxy_badge_connected">已连接</string>
+    <string name="proxy_badge_connected">核心</string>
+    <string name="proxy_badge_unreachable">节点不可达</string>
+    <string name="proxy_error_node_unreachable">所选节点未通过本地代理响应。</string>
     <string name="proxy_badge_connecting">连接中</string>
     <string name="proxy_badge_error">异常</string>
     <string name="proxy_badge_disconnected">未连接</string>

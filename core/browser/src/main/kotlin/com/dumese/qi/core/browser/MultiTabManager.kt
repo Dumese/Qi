@@ -493,6 +493,7 @@ class MultiTabManager @Inject constructor(
             isIncognito = tab.isIncognito,
             settingsSnapshot = currentSettings,
             isDesktopMode = initialSite?.desktopMode ?: tab.isDesktopMode,
+            siteForceDark = initialSite?.forceDark,
             incognitoBlockThirdPartyCookies = _incognitoBlockThirdPartyCookies.value,
             webViewClient = viewClient,
             webChromeClient = chromeClient,
@@ -1268,14 +1269,32 @@ class MultiTabManager @Inject constructor(
         thumbnailStore.clearIncognito()
         faviconStore.clearIncognito()
         if (webViewFactory.supportsMultiProfile) {
-            webViewFactory.deleteIncognitoProfile()
+            scope.launch {
+                val profileDeleted = withContext(mainDispatcher) {
+                    webViewFactory.deleteIncognitoProfile()
+                }
+                if (!profileDeleted) {
+                    clearFallbackIncognitoStorage()
+                }
+                _incognitoSessionEnded.tryEmit(Unit)
+            }
         } else {
-            runCatching {
-                CookieManager.getInstance().removeAllCookies(null)
-                WebStorage.getInstance().deleteAllData()
+            scope.launch {
+                clearFallbackIncognitoStorage()
+                _incognitoSessionEnded.tryEmit(Unit)
             }
         }
-        _incognitoSessionEnded.tryEmit(Unit)
+    }
+
+    private suspend fun clearFallbackIncognitoStorage() {
+        withContext(mainDispatcher) {
+            runCatching {
+                suspendCancellableCoroutine { continuation ->
+                    CookieManager.getInstance().removeAllCookies { continuation.resume(Unit) }
+                }
+            }
+            runCatching { WebStorage.getInstance().deleteAllData() }
+        }
     }
 
     private fun recordHistory(url: String, title: String) {

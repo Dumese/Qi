@@ -87,6 +87,7 @@ import com.dumese.qi.core.ui.component.chromeCardPosition
 import com.dumese.qi.core.ui.component.qiMaxContentWidth
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -218,7 +219,13 @@ class LocationViewModel @Inject constructor(
 
     fun restoreProfile(profile: LocationProfile) {
         viewModelScope.launch {
-            locationRepo.save(profile.copy(id = 0))
+            val restoredId = locationRepo.save(profile.copy(id = 0))
+            val settings = userSettingsRepository.userSettings.first()
+            if (settings.location.enabled && settings.location.activeProfileId == null) {
+                userSettingsRepository.update {
+                    it.copy(location = it.location.copy(activeProfileId = restoredId))
+                }
+            }
         }
     }
 

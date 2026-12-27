@@ -19,16 +19,20 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.URL
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -37,6 +41,7 @@ data class ProxyStatus(
     val runtimeState: ProxyRuntimeState = ProxyRuntimeState.Stopped,
     val mode: ProxyMode = ProxyMode.Rule,
     val activePort: Int? = null,
+    val forwardingHealthy: Boolean? = null,
     val selectedNodeId: Long? = null,
     val selectedNodeName: String? = null,
     val lastError: String? = null,
@@ -377,27 +382,37 @@ class DefaultProxyController @Inject constructor(
             val result = runCatching {
                 val preferredTag = _status.value.selectedNodeName
                     ?.takeIf { tag -> nodes.any { it.name == tag } }
+                val selectedNode = preferredTag?.let { tag ->
+                    nodes.firstOrNull { it.name == tag }
+                }
+                val shouldVerifyHealth = selectedNode?.protocol?.uppercase() in HEALTH_CHECK_PROTOCOLS
                 val workDir = ensureRuleSetsCopied()
                 val configJson = generateRuntimeConfig(nodes, mode, port, preferredTag)
-                service.startOrReload(configJson, port, workDir.absolutePath)
+                val serviceError = service.startOrReload(configJson, port, workDir.absolutePath)
+                shouldVerifyHealth to serviceError
             }
             mainHandler.post {
                 if (generation != operationGeneration.get()) return@post
                 val error = result.exceptionOrNull()?.message
-                    ?: result.getOrNull()
+                    ?: result.getOrNull()?.second
                     ?: "ProxyService IPC failed"
                 if (error.isBlank()) {
                     _status.value = _status.value.copy(
                         runtimeState = ProxyRuntimeState.Running,
                         mode = mode,
                         activePort = port,
+                        forwardingHealthy = if (mode == ProxyMode.Direct) true else null,
                         lastError = null,
                     )
+                    if (result.getOrNull()?.first == true) {
+                        verifyOutboundHealth(generation, port)
+                    }
                 } else {
                     _status.value = _status.value.copy(
                         runtimeState = ProxyRuntimeState.Error,
                         mode = mode,
                         activePort = null,
+                        forwardingHealthy = null,
                         lastError = error,
                     )
                 }
@@ -479,6 +494,47 @@ class DefaultProxyController @Inject constructor(
         ServerSocket(0).use { it.localPort }
     }.getOrDefault(10808)
 
+    private fun verifyOutboundHealth(generation: Long, port: Int) {
+        ioScope.launch {
+            delay(300)
+            if (generation != operationGeneration.get()) return@launch
+            val current = _status.value
+            if (current.runtimeState != ProxyRuntimeState.Running || current.activePort != port) {
+                return@launch
+            }
+
+            val healthy = runCatching {
+                val connection = URL("https://connectivitycheck.gstatic.com/generate_204")
+                    .openConnection(
+                        Proxy(
+                            Proxy.Type.HTTP,
+                            InetSocketAddress(InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)), port),
+                        ),
+                    ) as HttpURLConnection
+                connection.connectTimeout = HEALTH_CHECK_TIMEOUT_MS
+                connection.readTimeout = HEALTH_CHECK_TIMEOUT_MS
+                connection.instanceFollowRedirects = false
+                connection.useCaches = false
+                try {
+                    connection.responseCode in HEALTH_RESPONSE_CODES
+                } finally {
+                    connection.disconnect()
+                }
+            }.getOrDefault(false)
+
+            val latest = _status.value
+            if (generation == operationGeneration.get() &&
+                latest.runtimeState == ProxyRuntimeState.Running &&
+                latest.activePort == port
+            ) {
+                _status.value = latest.copy(
+                    forwardingHealthy = healthy,
+                    lastError = if (healthy) null else latest.lastError,
+                )
+            }
+        }
+    }
+
     private fun ensureRuleSetsCopied(): File {
         val dir = File(appContext.filesDir, "singbox").apply { mkdirs() }
         val files = listOf("geosite-cn.srs", "geosite-category-ads-all.srs", "geoip-cn.srs")
@@ -527,6 +583,9 @@ class DefaultProxyController @Inject constructor(
 
     companion object {
         private const val BIND_TIMEOUT_MS = 10_000L
+        private const val HEALTH_CHECK_TIMEOUT_MS = 5_000
+        private val HEALTH_RESPONSE_CODES = 200..299
+        private val HEALTH_CHECK_PROTOCOLS = setOf("HYSTERIA2", "HY2", "TUIC")
         const val LATENCY_UDP_UNSUPPORTED = -2
         const val WEBRTC_ANTI_LEAK_JS = """
             (function() {

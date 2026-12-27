@@ -111,6 +111,7 @@ data class PlayerNavKey(
     val isIncognito: Boolean = false,
     val userAgent: String = "",
     val isAudio: Boolean = false,
+    val isLive: Boolean = false,
 ) : NavKey
 
 fun EntryProviderScope<NavKey>.snifferEntries(
@@ -292,6 +293,7 @@ internal fun SnifferRoute(
                     isIncognito = uiState.isIncognito,
                     userAgent = uiState.activeUserAgent,
                     isAudio = res.type == ResourceType.Audio,
+                    isLive = res.isLive,
                 ),
             )
         }

@@ -37,6 +37,8 @@ class QiWebViewClient(
 
     @Volatile
     private var currentMainFrameUrl: String = ""
+    @Volatile
+    private var pendingNavigationCountReset: Boolean = false
 
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
         val uri = request.url ?: return false
@@ -83,6 +85,11 @@ class QiWebViewClient(
         val accept = headers["Accept"] ?: headers["accept"] ?: ""
         val type = inferAdResourceType(url, accept)
         val pageUrl = currentMainFrameUrl
+
+        if (pendingNavigationCountReset) {
+            pendingNavigationCountReset = false
+            onStateUpdate(view) { state -> state.copy(blockedCount = 0) }
+        }
 
         if (onShouldBlockRequest(url, pageUrl, type)) {
             onBlockedIncrement()
@@ -231,9 +238,9 @@ class QiWebViewClient(
                 loadErrorUrl = null,
                 loadErrorMessage = null,
                 isCrashed = false,
-                blockedCount = 0,
             )
         }
+        pendingNavigationCountReset = true
     }
 
     override fun onPageFinished(view: WebView, url: String?) {
@@ -249,6 +256,10 @@ class QiWebViewClient(
                 canGoForward = view.canGoForward(),
                 securityState = if (state.sslErrorUrl != null) SecurityState.Error else securityStateFor(safeUrl),
             )
+        }
+        if (pendingNavigationCountReset) {
+            pendingNavigationCountReset = false
+            onStateUpdate(view) { state -> state.copy(blockedCount = 0) }
         }
         onPageFinishedCallback(safeUrl, safeTitle)
     }

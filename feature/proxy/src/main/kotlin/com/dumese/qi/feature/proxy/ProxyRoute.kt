@@ -221,6 +221,7 @@ internal fun ProxyRoute(
     ) { innerPadding ->
         val isStarting = uiState.status.runtimeState == ProxyRuntimeState.Starting
         val isRunning = uiState.status.runtimeState == ProxyRuntimeState.Running
+        val nodeUnreachable = isRunning && uiState.status.forwardingHealthy == false
         val hasPinSha256Nodes = remember(uiState.nodes) {
             uiState.nodes.any { ProxyShareLinkParser.hasPinSha256(it.outboundJson) }
         }
@@ -243,13 +244,17 @@ internal fun ProxyRoute(
                     ProxyRuntimeState.Stopped -> stringResource(R.string.proxy_status_off)
                 }
                 val statusBadgeText = when (uiState.status.runtimeState) {
-                    ProxyRuntimeState.Running -> stringResource(R.string.proxy_badge_connected)
+                    ProxyRuntimeState.Running -> if (nodeUnreachable) {
+                        stringResource(R.string.proxy_badge_unreachable)
+                    } else {
+                        stringResource(R.string.proxy_badge_connected)
+                    }
                     ProxyRuntimeState.Starting -> stringResource(R.string.proxy_badge_connecting)
                     ProxyRuntimeState.Error -> stringResource(R.string.proxy_badge_error)
                     ProxyRuntimeState.Stopped -> stringResource(R.string.proxy_badge_disconnected)
                 }
                 val statusBadgeTone = when (uiState.status.runtimeState) {
-                    ProxyRuntimeState.Running -> QiStatusTone.Success
+                    ProxyRuntimeState.Running -> if (nodeUnreachable) QiStatusTone.Warning else QiStatusTone.Neutral
                     ProxyRuntimeState.Starting -> QiStatusTone.Warning
                     ProxyRuntimeState.Error -> QiStatusTone.Danger
                     ProxyRuntimeState.Stopped -> QiStatusTone.Neutral
@@ -320,6 +325,14 @@ internal fun ProxyRoute(
                         uiState.status.lastError?.let { err ->
                             Text(
                                 text = err,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.padding(top = 8.dp),
+                            )
+                        }
+                        if (nodeUnreachable) {
+                            Text(
+                                text = stringResource(R.string.proxy_error_node_unreachable),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error,
                                 modifier = Modifier.padding(top = 8.dp),

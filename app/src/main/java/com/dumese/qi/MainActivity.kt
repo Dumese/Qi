@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -182,6 +183,15 @@ class MainActivity : AppCompatActivity() {
                 if (!settings.incognitoLockEnabled || incognitoCount <= 0) {
                     incognitoLockedState.value = false
                 }
+            }
+            LaunchedEffect(settings.themeMode) {
+                AppCompatDelegate.setDefaultNightMode(
+                    when {
+                        settings.themeMode == ThemeMode.Dark -> AppCompatDelegate.MODE_NIGHT_YES
+                        settings.themeMode == ThemeMode.Light -> AppCompatDelegate.MODE_NIGHT_NO
+                        else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+                    },
+                )
             }
             val darkTheme = when (settings.themeMode) {
                 ThemeMode.System -> isSystemInDarkTheme()

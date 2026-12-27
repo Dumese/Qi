@@ -232,6 +232,36 @@ object LocationScriptGenerator {
                                 return origToString.call(this);
                             }
                         }, 'toString');
+                        var origToLocaleString = Date.prototype.toLocaleString;
+                        Date.prototype.toLocaleString = maskNative(function(locales, options) {
+                            try {
+                                return new OrigDTF(profile.loc || locales || undefined, Object.assign(
+                                    { timeZone: targetTz }, options || {}
+                                )).format(this);
+                            } catch (e) {
+                                return origToLocaleString.apply(this, arguments);
+                            }
+                        }, 'toLocaleString');
+                        var origToLocaleDateString = Date.prototype.toLocaleDateString;
+                        Date.prototype.toLocaleDateString = maskNative(function(locales, options) {
+                            try {
+                                return new OrigDTF(profile.loc || locales || undefined, Object.assign(
+                                    { timeZone: targetTz }, options || {}
+                                )).format(this);
+                            } catch (e) {
+                                return origToLocaleDateString.apply(this, arguments);
+                            }
+                        }, 'toLocaleDateString');
+                        var origToLocaleTimeString = Date.prototype.toLocaleTimeString;
+                        Date.prototype.toLocaleTimeString = maskNative(function(locales, options) {
+                            try {
+                                return new OrigDTF(profile.loc || locales || undefined, Object.assign(
+                                    { timeZone: targetTz }, options || {}
+                                )).format(this);
+                            } catch (e) {
+                                return origToLocaleTimeString.apply(this, arguments);
+                            }
+                        }, 'toLocaleTimeString');
                     } catch (e) {}
                 }
 

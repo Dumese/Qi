@@ -634,10 +634,16 @@ internal fun MediaPlayerRoute(
                             tint = Color.White,
                         )
                     }
-                    IconButton(onClick = { showDownloadDialog = true }) {
+                    IconButton(
+                        onClick = { showDownloadDialog = true },
+                        enabled = !key.isLive,
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.Download,
-                            contentDescription = stringResource(R.string.sniffer_download),
+                            contentDescription = stringResource(
+                                if (key.isLive) R.string.sniffer_live_no_download
+                                else R.string.sniffer_download,
+                            ),
                             tint = Color.White,
                         )
                     }

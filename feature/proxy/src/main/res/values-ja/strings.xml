@@ -9,7 +9,7 @@
     <string name="proxy_sub_url">サブスクリプション URL</string>
     <string name="proxy_save">保存</string>
     <string name="proxy_cancel">キャンセル</string>
-    <string name="proxy_status_on">プロキシ稼働中</string>
+    <string name="proxy_status_on">プロキシコア稼働中</string>
     <string name="proxy_status_off">プロキシ停止</string>
     <string name="proxy_status_error">プロキシエラー</string>
     <string name="proxy_mode_rule">ルール</string>
@@ -38,7 +38,9 @@
     <string name="proxy_subscription_refresh_failed_reason">購読の更新に失敗しました（%1$s）。既存のノードは保持されています。</string>
     <string name="proxy_allow_pin_sha256_title">pinSHA256 の証明書検証をスキップ</string>
     <string name="proxy_allow_pin_sha256_desc">pinSHA256 付き Hysteria2 ノード互換のため TLS 検証を無効化します（中間者攻撃のリスクあり）。既定ではオフです。</string>
-    <string name="proxy_badge_connected">接続済み</string>
+    <string name="proxy_badge_connected">コア</string>
+    <string name="proxy_badge_unreachable">ノードに到達できません</string>
+    <string name="proxy_error_node_unreachable">選択したノードがローカルプロキシ経由で応答しません。</string>
     <string name="proxy_badge_connecting">接続中</string>
     <string name="proxy_badge_error">エラー</string>
     <string name="proxy_badge_disconnected">未接続</string>
