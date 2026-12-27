@@ -25,22 +25,25 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.dumese.qi.core.model.ClearDataType
 import com.dumese.qi.core.model.ClearTimeRange
@@ -100,6 +103,29 @@ private fun SettingIconTile(
     }
 }
 
+private fun highlightedSettingTitle(
+    title: String,
+    highlightIndices: Set<Int>,
+    highlightColor: Color,
+): AnnotatedString {
+    if (highlightIndices.isEmpty()) return AnnotatedString(title)
+    return buildAnnotatedString {
+        append(title)
+        highlightIndices.forEach { idx ->
+            if (idx in title.indices) {
+                addStyle(
+                    style = SpanStyle(
+                        color = highlightColor,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    start = idx,
+                    end = idx + 1,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 internal fun ChromeSettingCardRow(
     position: ChromeCardPosition,
@@ -109,9 +135,14 @@ internal fun ChromeSettingCardRow(
     trailing: (@Composable () -> Unit)? = null,
     icon: ImageVector? = null,
     muted: Boolean = false,
+    highlightIndices: Set<Int> = emptySet(),
 ) {
     val shape = chromeCardShape(position)
     val hasIcon = icon != null
+    val highlightColor = MaterialTheme.colorScheme.primary
+    val titleText = remember(title, highlightIndices, highlightColor) {
+        highlightedSettingTitle(title, highlightIndices, highlightColor)
+    }
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -139,7 +170,7 @@ internal fun ChromeSettingCardRow(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = title,
+                    text = titleText,
                     style = MaterialTheme.typography.bodyLarge,
                     color = if (muted) {
                         MaterialTheme.colorScheme.onSurfaceVariant
@@ -172,17 +203,26 @@ internal fun ChromeSettingSwitchRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     icon: ImageVector? = null,
+    enabled: Boolean = true,
+    highlightIndices: Set<Int> = emptySet(),
 ) {
     ChromeSettingCardRow(
         position = position,
         title = title,
         subtitle = subtitle,
-        onClick = { onCheckedChange(!checked) },
+        onClick = if (enabled) {
+            { onCheckedChange(!checked) }
+        } else {
+            null
+        },
         icon = icon,
+        muted = !enabled,
+        highlightIndices = highlightIndices,
         trailing = {
             Switch(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
+                enabled = enabled,
             )
         },
     )
@@ -196,11 +236,29 @@ internal fun ChromeSettingSliderRow(
     valueRange: IntRange,
     onValueCommit: (Int) -> Unit,
     icon: ImageVector? = null,
+    subtitle: String? = null,
+    highlightIndices: Set<Int> = emptySet(),
 ) {
     val shape = chromeCardShape(position)
     val hasIcon = icon != null
-    // 拖动过程仅更新局部 UI 状态，松手后才写入 DataStore，避免高频磁盘 IO
-    var localValue by remember(value) { mutableFloatStateOf(value.toFloat()) }
+    // 拖动过程仅更新局部 SliderState，松手后才写入 DataStore，避免高频磁盘 IO
+    val sliderState = remember(valueRange) {
+        SliderState(
+            value = value.toFloat(),
+            steps = (valueRange.last - valueRange.first - 1).coerceAtLeast(0),
+            trackRange = valueRange.first.toFloat()..valueRange.last.toFloat(),
+        )
+    }
+    LaunchedEffect(value) {
+        if (sliderState.value.roundToInt() != value) {
+            sliderState.value = value.toFloat()
+        }
+    }
+    val rawTitle = titleProvider(sliderState.value.roundToInt().coerceIn(valueRange))
+    val highlightColor = MaterialTheme.colorScheme.primary
+    val titleText = remember(rawTitle, highlightIndices, highlightColor) {
+        highlightedSettingTitle(rawTitle, highlightIndices, highlightColor)
+    }
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -223,21 +281,29 @@ internal fun ChromeSettingSliderRow(
                     SettingIconTile(icon = icon)
                     Spacer(modifier = Modifier.width(14.dp))
                 }
-                Text(
-                    text = titleProvider(localValue.roundToInt().coerceIn(valueRange)),
-                    style = MaterialTheme.typography.bodyLarge.tabularNumbers(),
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = titleText,
+                        style = MaterialTheme.typography.bodyLarge.tabularNumbers(),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    if (!subtitle.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
             Slider(
-                value = localValue,
-                onValueChange = { localValue = it },
+                state = sliderState,
+                onValueChange = { sliderState.value = it },
                 onValueChangeFinished = {
-                    val committed = localValue.roundToInt().coerceIn(valueRange)
+                    val committed = sliderState.value.roundToInt().coerceIn(valueRange)
                     if (committed != value) onValueCommit(committed)
                 },
-                valueRange = valueRange.first.toFloat()..valueRange.last.toFloat(),
-                steps = (valueRange.last - valueRange.first - 1).coerceAtLeast(0),
             )
         }
     }

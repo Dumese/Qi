@@ -17,14 +17,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.selectable
@@ -47,14 +45,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -68,6 +65,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
@@ -88,8 +86,10 @@ import com.dumese.qi.core.designsystem.theme.qiListBackdrop
 import com.dumese.qi.core.designsystem.theme.tabularNumbers
 import com.dumese.qi.core.ui.component.ChromePopupMenu
 import com.dumese.qi.core.ui.component.ChromePopupMenuItem
+import com.dumese.qi.core.ui.component.QiSnackbarHost
 import com.dumese.qi.core.ui.component.QiAlertDialog
 import com.dumese.qi.core.ui.component.QiEmptyState
+import com.dumese.qi.core.ui.component.QiIncognitoContextBanner
 import com.dumese.qi.core.ui.component.QiListItemCard
 import com.dumese.qi.core.ui.component.QiSearchTopBar
 import com.dumese.qi.core.ui.component.QiSiteAvatar
@@ -120,12 +120,14 @@ import javax.inject.Inject
 data object HistoryNavKey : NavKey
 
 fun EntryProviderScope<NavKey>.historyEntries(
+    isIncognitoContext: Boolean = false,
     onBack: () -> Unit = {},
     onOpenUrl: (String) -> Unit = {},
     onOpenUrlInNewTab: (url: String, incognito: Boolean) -> Unit = { url, _ -> onOpenUrl(url) },
 ) {
     entry<HistoryNavKey> {
         HistoryRoute(
+            isIncognitoContext = isIncognitoContext,
             onBack = onBack,
             onOpenUrl = onOpenUrl,
             onOpenUrlInNewTab = onOpenUrlInNewTab,
@@ -256,6 +258,7 @@ internal fun groupHistoryByDate(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 internal fun HistoryRoute(
+    isIncognitoContext: Boolean = false,
     onBack: () -> Unit,
     onOpenUrl: (String) -> Unit,
     onOpenUrlInNewTab: (url: String, incognito: Boolean) -> Unit,
@@ -308,11 +311,14 @@ internal fun HistoryRoute(
     }
 
     val pageBackground = MaterialTheme.qiListBackdrop
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = pageBackground,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { QiSnackbarHost(snackbarHostState) },
         topBar = {
             QiTopAppBar(
+                scrollBehavior = scrollBehavior,
                 containerColor = if (inSelectionMode) {
                     MaterialTheme.colorScheme.surfaceContainerHigh
                 } else {
@@ -407,28 +413,33 @@ internal fun HistoryRoute(
             )
         },
     ) { innerPadding ->
-        if (uiState.groups.isEmpty()) {
-            QiEmptyState(
-                title = if (uiState.isSearching) {
-                    stringResource(R.string.history_no_results)
-                } else {
-                    stringResource(R.string.history_empty)
-                },
-                icon = if (uiState.isSearching) Icons.Rounded.Search else Icons.Rounded.History,
-                modifier = Modifier
-                    .padding(innerPadding)
-                    .imePadding(),
-            )
-        } else {
-            LazyColumn(
-                modifier = Modifier
-                    .qiMaxContentWidth()
-                    .fillMaxSize()
-                    .padding(top = innerPadding.calculateTopPadding())
-                    .imePadding(),
-                contentPadding = PaddingValues(bottom = innerPadding.calculateBottomPadding() + 28.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = innerPadding.calculateTopPadding())
+                .imePadding(),
+        ) {
+            if (isIncognitoContext) {
+                QiIncognitoContextBanner(text = stringResource(R.string.history_incognito_context))
+            }
+            if (uiState.groups.isEmpty()) {
+                QiEmptyState(
+                    title = if (uiState.isSearching) {
+                        stringResource(R.string.history_no_results)
+                    } else {
+                        stringResource(R.string.history_empty)
+                    },
+                    icon = if (uiState.isSearching) Icons.Rounded.Search else Icons.Rounded.History,
+                    modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding()),
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .qiMaxContentWidth()
+                        .fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = innerPadding.calculateBottomPadding() + 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
                 uiState.groups.forEachIndexed { groupIndex, group ->
                     stickyHeader(key = group.key.toString()) {
                         val headerText = when (val key = group.key) {
@@ -622,6 +633,7 @@ internal fun HistoryRoute(
                         }
                     }
                 }
+            }
             }
         }
     }

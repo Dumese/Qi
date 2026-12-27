@@ -38,10 +38,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,6 +51,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,7 +72,9 @@ import com.dumese.qi.core.designsystem.theme.qiListBackdrop
 import com.dumese.qi.core.ui.component.ChromePopupMenu
 import com.dumese.qi.core.ui.component.ChromePopupMenuItem
 import com.dumese.qi.core.ui.component.QiEmptyState
+import com.dumese.qi.core.ui.component.QiIncognitoContextBanner
 import com.dumese.qi.core.ui.component.QiSearchTopBar
+import com.dumese.qi.core.ui.component.QiSnackbarHost
 import com.dumese.qi.core.ui.component.QiTopAppBar
 import com.dumese.qi.core.ui.component.chromeCardPosition
 import com.dumese.qi.core.ui.component.qiMaxContentWidth
@@ -92,11 +95,18 @@ import javax.inject.Inject
 data object BookmarksNavKey : NavKey
 
 fun EntryProviderScope<NavKey>.bookmarksEntries(
+    isIncognitoContext: Boolean = false,
     onBack: () -> Unit = {},
     onOpenUrl: (String) -> Unit = {},
+    onOpenUrlInNewTab: (url: String, incognito: Boolean) -> Unit = { _, _ -> },
 ) {
     entry<BookmarksNavKey> {
-        BookmarksRoute(onBack = onBack, onOpenUrl = onOpenUrl)
+        BookmarksRoute(
+            isIncognitoContext = isIncognitoContext,
+            onBack = onBack,
+            onOpenUrl = onOpenUrl,
+            onOpenUrlInNewTab = onOpenUrlInNewTab,
+        )
     }
 }
 
@@ -307,8 +317,10 @@ class BookmarksViewModel @Inject constructor(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun BookmarksRoute(
+    isIncognitoContext: Boolean = false,
     onBack: () -> Unit,
     onOpenUrl: (String) -> Unit,
+    onOpenUrlInNewTab: (url: String, incognito: Boolean) -> Unit = { _, _ -> },
     viewModel: BookmarksViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -373,9 +385,11 @@ internal fun BookmarksRoute(
     }
 
     val pageBackground = MaterialTheme.qiListBackdrop
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = pageBackground,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { QiSnackbarHost(snackbarHostState) },
         floatingActionButton = {
             if (!inSelectionMode && !uiState.isSearching) {
                 Box {
@@ -417,6 +431,7 @@ internal fun BookmarksRoute(
         },
         topBar = {
             QiTopAppBar(
+                scrollBehavior = scrollBehavior,
                 containerColor = if (inSelectionMode) {
                     MaterialTheme.colorScheme.surfaceContainerHigh
                 } else {
@@ -525,6 +540,9 @@ internal fun BookmarksRoute(
                 .padding(top = innerPadding.calculateTopPadding())
                 .imePadding(),
         ) {
+            if (isIncognitoContext) {
+                QiIncognitoContextBanner(text = stringResource(R.string.bookmarks_incognito_context))
+            }
             if (!uiState.isSearching && uiState.breadcrumbs.isNotEmpty()) {
                 LazyRow(
                     state = breadcrumbListState,
@@ -610,6 +628,7 @@ internal fun BookmarksRoute(
                             onLongClick = {
                                 selectedIds = if (isSelected) selectedIds - item.id else selectedIds + item.id
                             },
+                            onOpenInIncognito = { onOpenUrlInNewTab(item.url, true) },
                             onEdit = { editingItem = item },
                             onMove = { moveTargetIds = setOf(item.id) },
                             onDelete = { requestDeleteItem(item) },

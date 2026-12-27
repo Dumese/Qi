@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -39,13 +38,13 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -55,6 +54,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -81,6 +81,7 @@ import com.dumese.qi.core.ui.component.QiAlertDialog
 import com.dumese.qi.core.ui.component.QiEmptyState
 import com.dumese.qi.core.ui.component.QiListItemCard
 import com.dumese.qi.core.ui.component.QiModalBottomSheet
+import com.dumese.qi.core.ui.component.QiSnackbarHost
 import com.dumese.qi.core.ui.component.QiTopAppBar
 import com.dumese.qi.core.ui.component.chromeCardPosition
 import com.dumese.qi.core.ui.component.qiMaxContentWidth
@@ -273,11 +274,14 @@ internal fun LocationRoute(
     }
 
     val pageBackground = MaterialTheme.qiListBackdrop
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = pageBackground,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { QiSnackbarHost(snackbarHostState) },
         topBar = {
             QiTopAppBar(
+                scrollBehavior = scrollBehavior,
                 title = { Text(stringResource(R.string.location_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {

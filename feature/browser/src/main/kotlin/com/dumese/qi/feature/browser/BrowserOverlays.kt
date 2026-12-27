@@ -1,6 +1,5 @@
 package com.dumese.qi.feature.browser
 
-import android.annotation.SuppressLint
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.compose.animation.AnimatedVisibility
@@ -56,6 +55,7 @@ internal fun SslErrorPage(
     url: String,
     reason: String,
     onGoBack: () -> Unit,
+    onProceedUnsafe: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var showDetails by remember { mutableStateOf(false) }
@@ -145,6 +145,17 @@ internal fun SslErrorPage(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    Text(
+                        text = stringResource(R.string.browser_ssl_proceed_warning),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TextButton(onClick = onProceedUnsafe) {
+                        Text(
+                            text = stringResource(R.string.browser_ssl_proceed_unsafe),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                 }
             }
         }
@@ -155,8 +166,10 @@ internal fun SslErrorPage(
 internal fun LoadErrorPage(
     url: String,
     reason: String,
+    showCheckProxy: Boolean = false,
     onReload: () -> Unit,
     onGoBack: () -> Unit,
+    onOpenProxy: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -223,6 +236,12 @@ internal fun LoadErrorPage(
                 Text(stringResource(R.string.browser_reload))
             }
         }
+        if (showCheckProxy) {
+            Spacer(modifier = Modifier.height(8.dp))
+            TextButton(onClick = onOpenProxy) {
+                Text(stringResource(R.string.browser_check_proxy))
+            }
+        }
     }
 }
 
@@ -273,7 +292,6 @@ internal fun CrashPage(
     }
 }
 
-@SuppressLint("UnusedBoxWithConstraintsScope")
 @Composable
 internal fun FullscreenVideoOverlay(
     customViewState: CustomViewState?,

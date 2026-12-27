@@ -7,6 +7,7 @@ import android.content.ServiceConnection
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import com.dumese.qi.core.model.ProxyDomainPolicy
 import com.dumese.qi.core.model.ProxyMode
 import com.dumese.qi.core.model.ProxyNode
 import com.dumese.qi.core.model.ProxyRuntimeState
@@ -53,6 +54,7 @@ interface ProxyController {
     )
     fun setMode(mode: ProxyMode)
     fun setAllowPinSha256Insecure(enabled: Boolean)
+    fun setDomainRules(rules: Map<String, ProxyDomainPolicy>)
     fun selectNode(node: ProxyNode?)
     fun start(nodes: List<ProxyNode>, mode: ProxyMode)
     fun syncNodes(nodes: List<ProxyNode>)
@@ -92,6 +94,9 @@ class DefaultProxyController @Inject constructor(
 
     @Volatile
     private var lastNodes: List<ProxyNode> = emptyList()
+
+    @Volatile
+    private var domainRules: Map<String, ProxyDomainPolicy> = emptyMap()
 
     @Volatile
     private var pendingStart: PendingStart? = null
@@ -187,6 +192,42 @@ class DefaultProxyController @Inject constructor(
             } else {
                 pendingStart = PendingStart(lastNodes, current.mode, port, operationGeneration.incrementAndGet())
             }
+        }
+    }
+
+    override fun setDomainRules(rules: Map<String, ProxyDomainPolicy>) {
+        val normalized = rules.entries
+            .mapNotNull { (host, policy) ->
+                val clean = host.trim().lowercase().removePrefix("www.")
+                if (clean.isEmpty()) null else clean to policy
+            }
+            .toMap()
+        if (domainRules == normalized) return
+        domainRules = normalized
+        val current = _status.value
+        when (current.runtimeState) {
+            ProxyRuntimeState.Running -> {
+                val port = current.activePort ?: findFreeLocalPort()
+                val service = proxyService
+                if (service != null) {
+                    val generation = operationGeneration.incrementAndGet()
+                    invokeStartOnServiceAsync(service, lastNodes, current.mode, port, generation)
+                } else {
+                    pendingStart = PendingStart(lastNodes, current.mode, port, operationGeneration.incrementAndGet())
+                }
+            }
+            ProxyRuntimeState.Starting -> {
+                val service = proxyService ?: return
+                val pending = pendingStart ?: PendingStart(
+                    nodes = lastNodes,
+                    mode = current.mode,
+                    port = current.activePort ?: findFreeLocalPort(),
+                    generation = 0L,
+                )
+                val generation = operationGeneration.incrementAndGet()
+                invokeStartOnServiceAsync(service, pending.nodes, pending.mode, pending.port, generation)
+            }
+            else -> Unit
         }
     }
 
@@ -412,6 +453,7 @@ class DefaultProxyController @Inject constructor(
         inboundPort = port,
         preferredNodeTag = preferredNodeTag,
         allowPinSha256Insecure = _status.value.allowPinSha256Insecure,
+        domainRules = domainRules,
     )
 
     override suspend fun measureTcpLatencyMs(node: ProxyNode, timeoutMs: Int): Int? {

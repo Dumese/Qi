@@ -158,6 +158,30 @@ class WebPermissionDialogTest {
         assertNull(req.request.takeIf { (it as FakePermissionRequest).denied })
     }
 
+    @Test
+    fun incognitoRequest_hidesRememberChoiceCheckbox() {
+        var remembered: Boolean? = null
+        val req = BrowserRequest.WebPermission(
+            origin = "https://private.example",
+            resources = listOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE),
+            request = FakePermissionRequest("https://private.example", arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE)),
+            isIncognito = true,
+        )
+        composeRule.setContent {
+            QiTheme {
+                WebPermissionDialog(
+                    permission = req,
+                    onAllow = { _, remember -> remembered = remember },
+                    onDeny = { error("Unexpected deny") },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(str(R.string.browser_remember_choice)).assertDoesNotExist()
+        composeRule.onNodeWithText(str(R.string.browser_allow)).performClick()
+        assertFalse(remembered!!)
+    }
+
     private class FakePermissionRequest(
         private val originString: String,
         private val requestedResources: Array<String>,

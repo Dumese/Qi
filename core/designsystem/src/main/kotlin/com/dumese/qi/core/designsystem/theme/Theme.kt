@@ -6,6 +6,7 @@ import android.content.ContextWrapper
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
@@ -246,7 +247,7 @@ val IncognitoColorScheme = darkColorScheme(
     surfaceDim = IncognitoSurfaceDim,
 )
 
-/** 全局唯一允许的 6 档圆角 + M3 形状映射。 */
+/** 全局唯一允许的 6 档圆角 + M3E 形状映射。 */
 val QiMaterialShapes = Shapes(
     extraSmall = RoundedCornerShape(4.dp),
     small = RoundedCornerShape(8.dp),
@@ -325,7 +326,7 @@ fun QiTheme(
         LocalQiSurfaceColors provides surfaceColors,
         LocalQiExtendedColors provides extendedColors,
     ) {
-        MaterialTheme(
+        MaterialExpressiveTheme(
             colorScheme = colorScheme,
             typography = QiTypography,
             shapes = QiMaterialShapes,

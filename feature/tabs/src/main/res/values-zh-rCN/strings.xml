@@ -24,4 +24,23 @@
     <string name="tabs_recently_closed">最近关闭</string>
     <string name="tabs_recently_closed_count">最近关闭（%1$d）</string>
     <string name="tabs_recently_closed_empty">暂无最近关闭的标签页</string>
+    <string name="tabs_close_all_incognito">关闭所有无痕标签页</string>
+    <string name="tabs_incognito_cleared">已关闭全部无痕标签并清除数据</string>
+    <string name="tabs_new_incognito_cta">新建无痕标签</string>
+    <string name="tabs_group_set">加入分组</string>
+    <string name="tabs_group_remove">移出分组</string>
+    <string name="tabs_group_dialog_title">标签分组</string>
+    <string name="tabs_group_name_hint">分组名称</string>
+    <string name="tabs_group_color_label">色标</string>
+    <string name="tabs_group_color_blue">蓝色</string>
+    <string name="tabs_group_color_teal">青色</string>
+    <string name="tabs_group_color_green">绿色</string>
+    <string name="tabs_group_color_orange">橙色</string>
+    <string name="tabs_group_color_purple">紫色</string>
+    <string name="tabs_group_color_pink">粉色</string>
+    <string name="tabs_group_save">保存</string>
+    <string name="tabs_group_ungroup">解散分组</string>
+    <string name="tabs_move_earlier">前移</string>
+    <string name="tabs_move_later">后移</string>
+    <string name="tabs_move_to_start">移到最前</string>
 </resources>

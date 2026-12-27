@@ -28,4 +28,5 @@
     <string name="history_delete_selected_title">Delete selected history?</string>
     <string name="history_delete_selected_message">Delete %1$d selected history items?</string>
     <string name="history_more_options">More options</string>
+    <string name="history_incognito_context">Viewing normal history from incognito · taps load in your incognito tab</string>
 </resources>

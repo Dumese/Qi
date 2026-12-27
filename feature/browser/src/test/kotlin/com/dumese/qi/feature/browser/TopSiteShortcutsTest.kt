@@ -1,7 +1,10 @@
 package com.dumese.qi.feature.browser
 
 import com.dumese.qi.core.model.HistoryEntry
+import com.dumese.qi.core.model.PinnedShortcut
+import com.dumese.qi.core.model.UserSettings
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TopSiteShortcutsTest {
@@ -44,5 +47,48 @@ class TopSiteShortcutsTest {
         assertEquals("site2.test", result[0].host)
         assertEquals("site1.test", result[1].host)
         assertEquals("site10.test", result[2].host)
+    }
+
+    @Test
+    fun `places pinned shortcuts first and deduplicates history entries`() {
+        val entries = listOf(
+            HistoryEntry(id = 1, url = "https://github.com/trending", title = "GitHub", visitCount = 20, lastVisitAt = 500L),
+            HistoryEntry(id = 2, url = "https://docs.test/", title = "Docs", visitCount = 5, lastVisitAt = 300L),
+        )
+        val pinned = listOf(
+            PinnedShortcut(host = "pinned.example", url = "https://pinned.example/", title = "Pinned"),
+            PinnedShortcut(host = "github.com", url = "https://github.com/", title = "GH"),
+        )
+
+        val result = buildTopSiteShortcuts(
+            entries = entries,
+            hiddenHosts = emptySet(),
+            pinnedShortcuts = pinned,
+            limit = 8,
+        )
+
+        assertEquals(listOf("pinned.example", "github.com", "docs.test"), result.map { it.host })
+        assertTrue(result[0].isPinned)
+        assertTrue(result[1].isPinned)
+        assertEquals("GH", result[1].title)
+        assertEquals(false, result[2].isPinned)
+    }
+
+    @Test
+    fun `removing a shortcut unpins and hides its host`() {
+        val settings = UserSettings(
+            pinnedShortcuts = listOf(
+                PinnedShortcut(
+                    host = "example.com",
+                    url = "https://example.com/",
+                    title = "Example",
+                ),
+            ),
+        )
+
+        val updated = hideTopSiteFromSettings(settings, " Example.COM ")
+
+        assertTrue(updated.pinnedShortcuts.isEmpty())
+        assertEquals(setOf("example.com"), updated.hiddenShortcutHosts)
     }
 }

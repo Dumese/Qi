@@ -43,7 +43,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
@@ -62,6 +61,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -88,6 +88,7 @@ import com.dumese.qi.core.designsystem.theme.QiShapes
 import com.dumese.qi.core.designsystem.theme.qiElevatedOverlay
 import com.dumese.qi.core.designsystem.theme.qiListBackdrop
 import com.dumese.qi.core.designsystem.theme.tabularNumbers
+import com.dumese.qi.core.ui.component.QiSnackbarHost
 import com.dumese.qi.core.ui.component.QiTopAppBar
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineDispatcher
@@ -334,7 +335,7 @@ internal fun MapPickerRoute(
     if (apiKey.isBlank()) {
         Scaffold(
             containerColor = MaterialTheme.qiListBackdrop,
-            snackbarHost = { SnackbarHost(snackbarHostState) },
+            snackbarHost = { QiSnackbarHost(snackbarHostState) },
             topBar = {
                 QiTopAppBar(
                     title = { Text(stringResource(R.string.location_title)) },
@@ -423,7 +424,7 @@ internal fun MapPickerRoute(
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = {
-            SnackbarHost(
+            QiSnackbarHost(
                 hostState = snackbarHostState,
                 modifier = Modifier.padding(
                     bottom = with(density) { bottomCardHeightPx.toDp() },
@@ -473,6 +474,23 @@ internal fun MapPickerRoute(
                     .align(Alignment.Center)
                     .offset { IntOffset(0, ((-20).dp + pinLift).roundToPx()) }
                     .size(40.dp),
+            )
+
+            // 顶部状态栏渐变保护罩，保证复杂矢量/影像地图瓦片下状态栏图标清晰可读
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                MaterialTheme.colorScheme.surface.copy(alpha = 0.76f),
+                                Color.Transparent,
+                            ),
+                        ),
+                    )
+                    .statusBarsPadding()
+                    .height(24.dp),
             )
 
             // Top search bar + separated layer toggle

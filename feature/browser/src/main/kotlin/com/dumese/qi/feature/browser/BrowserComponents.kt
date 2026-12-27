@@ -46,11 +46,13 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.LocationOn
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.HorizontalDivider
@@ -76,10 +78,12 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -96,7 +100,6 @@ import com.dumese.qi.core.designsystem.component.QiLogo
 import com.dumese.qi.core.designsystem.theme.QiShapes
 import com.dumese.qi.core.designsystem.theme.isQiDarkAppearance
 import com.dumese.qi.core.designsystem.theme.qiBrowserBarDefault
-import com.dumese.qi.core.designsystem.theme.qiCardContainer
 import com.dumese.qi.core.designsystem.theme.qiElevatedOverlay
 import com.dumese.qi.core.designsystem.theme.qiPillContainer
 import com.dumese.qi.core.designsystem.theme.qiStatusColors
@@ -152,8 +155,14 @@ internal fun NewTabPage(
     onSearchClick: () -> Unit,
     modifier: Modifier = Modifier,
     topSites: List<TopSiteShortcut> = emptyList(),
+    incognitoBlockThirdPartyCookies: Boolean = true,
+    incognitoSecureFlag: Boolean = true,
+    onToggleIncognitoCookies: (Boolean) -> Unit = {},
     onShortcutClick: (String) -> Unit = {},
     onShortcutNewTab: (String) -> Unit = {},
+    onPinShortcut: (title: String, url: String) -> Unit = { _, _ -> },
+    onUnpinShortcut: (String) -> Unit = {},
+    onAddShortcutClick: () -> Unit = {},
     onRemoveShortcut: (String) -> Unit = {},
     onSearchBoxPositioned: (topPx: Float) -> Unit = {},
 ) {
@@ -164,7 +173,7 @@ internal fun NewTabPage(
             .background(MaterialTheme.colorScheme.surface),
     ) {
         // 构图重心上移至屏幕高度约 19%，而非机械居中
-        val topBias = maxHeight * 0.19f
+        val topBias = maxHeight * if (isIncognito) 0.12f else 0.19f
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -174,46 +183,8 @@ internal fun NewTabPage(
         ) {
             Spacer(modifier = Modifier.height(topBias))
             if (isIncognito) {
-                Box(
-                    modifier = Modifier
-                        .size(64.dp)
-                        .background(
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            shape = CircleShape,
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.VisibilityOff,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(30.dp),
-                    )
-                }
-                Spacer(modifier = Modifier.height(16.dp))
-                Text(
-                    text = stringResource(R.string.browser_incognito_title),
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(modifier = Modifier.height(16.dp))
-                Surface(
-                    shape = QiShapes.GroupOuter,
-                    color = MaterialTheme.qiCardContainer,
-                    modifier = Modifier
-                        .widthIn(max = 440.dp)
-                        .fillMaxWidth(),
-                ) {
-                    Text(
-                        text = stringResource(R.string.browser_incognito_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
-                    )
-                }
-                Spacer(modifier = Modifier.height(28.dp))
+                IncognitoHeaderHero()
+                Spacer(modifier = Modifier.height(22.dp))
             } else {
                 QiLogo(
                     size = 56.dp,
@@ -265,72 +236,154 @@ internal fun NewTabPage(
                     )
                 }
             }
-            if (!isIncognito && topSites.isNotEmpty()) {
+            if (isIncognito) {
+                Spacer(modifier = Modifier.height(22.dp))
+                IncognitoNtpDetails(
+                    blockThirdPartyCookies = incognitoBlockThirdPartyCookies,
+                    incognitoSecureFlag = incognitoSecureFlag,
+                    onToggleThirdPartyCookies = onToggleIncognitoCookies,
+                )
+            } else {
                 Spacer(modifier = Modifier.height(28.dp))
+                val tiles: List<TopSiteShortcut?> = if (topSites.size < 8) {
+                    topSites + listOf(null)
+                } else {
+                    topSites
+                }
                 Column(
                     modifier = Modifier
                         .widthIn(max = 640.dp)
                         .fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    topSites.chunked(4).forEach { rowItems ->
+                    tiles.chunked(4).forEach { rowItems ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             rowItems.forEach { site ->
-                                var menuExpanded by remember(site.host) { mutableStateOf(false) }
-                                Box(
-                                    modifier = Modifier.weight(1f),
-                                    contentAlignment = Alignment.TopCenter,
-                                ) {
+                                if (site == null) {
                                     Column(
                                         modifier = Modifier
-                                            .fillMaxWidth()
+                                            .weight(1f)
                                             .clip(QiShapes.Tile)
-                                            .combinedClickable(
-                                                onClick = { onShortcutClick(site.url) },
-                                                onLongClick = { menuExpanded = true },
-                                            )
+                                            .clickable(onClick = onAddShortcutClick)
                                             .padding(vertical = 8.dp, horizontal = 4.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                     ) {
-                                        QiSiteAvatar(
-                                            url = site.url,
-                                            style = QiSiteAvatarStyle.TopSite,
-                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .background(
+                                                    color = MaterialTheme.qiPillContainer,
+                                                    shape = CircleShape,
+                                                ),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Add,
+                                                contentDescription = stringResource(R.string.browser_add_shortcut),
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(22.dp),
+                                            )
+                                        }
                                         Spacer(modifier = Modifier.height(6.dp))
                                         Text(
-                                            text = site.title.ifBlank { site.host },
+                                            text = stringResource(R.string.browser_add_shortcut),
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurface,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                             textAlign = TextAlign.Center,
                                         )
                                     }
-                                    ChromePopupMenu(
-                                        expanded = menuExpanded,
-                                        onDismissRequest = { menuExpanded = false },
-                                        minWidth = 176.dp,
+                                } else {
+                                    var menuExpanded by remember(site.host) { mutableStateOf(false) }
+                                    Box(
+                                        modifier = Modifier.weight(1f),
+                                        contentAlignment = Alignment.TopCenter,
                                     ) {
-                                        ChromePopupMenuItem(
-                                            text = stringResource(R.string.browser_open_in_new_tab),
-                                            leadingIcon = Icons.Rounded.Add,
-                                            onClick = {
-                                                menuExpanded = false
-                                                onShortcutNewTab(site.url)
-                                            },
-                                        )
-                                        ChromePopupMenuItem(
-                                            text = stringResource(R.string.browser_remove),
-                                            leadingIcon = Icons.Rounded.Delete,
-                                            tint = MaterialTheme.colorScheme.error,
-                                            onClick = {
-                                                menuExpanded = false
-                                                onRemoveShortcut(site.host)
-                                            },
-                                        )
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(QiShapes.Tile)
+                                                .combinedClickable(
+                                                    onClick = { onShortcutClick(site.url) },
+                                                    onLongClick = { menuExpanded = true },
+                                                )
+                                                .padding(vertical = 8.dp, horizontal = 4.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                        ) {
+                                            Box {
+                                                QiSiteAvatar(
+                                                    url = site.url,
+                                                    style = QiSiteAvatarStyle.TopSite,
+                                                )
+                                                if (site.isPinned) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .align(Alignment.BottomEnd)
+                                                            .size(16.dp)
+                                                            .background(
+                                                                color = MaterialTheme.colorScheme.primaryContainer,
+                                                                shape = CircleShape,
+                                                            ),
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.PushPin,
+                                                            contentDescription = null,
+                                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                            modifier = Modifier.size(10.dp),
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            Spacer(modifier = Modifier.height(6.dp))
+                                            Text(
+                                                text = site.title.ifBlank { site.host },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                textAlign = TextAlign.Center,
+                                            )
+                                        }
+                                        ChromePopupMenu(
+                                            expanded = menuExpanded,
+                                            onDismissRequest = { menuExpanded = false },
+                                            minWidth = 192.dp,
+                                        ) {
+                                            ChromePopupMenuItem(
+                                                text = stringResource(R.string.browser_open_in_background_tab),
+                                                leadingIcon = Icons.Rounded.Add,
+                                                onClick = {
+                                                    menuExpanded = false
+                                                    onShortcutNewTab(site.url)
+                                                },
+                                            )
+                                            ChromePopupMenuItem(
+                                                text = stringResource(
+                                                    if (site.isPinned) R.string.browser_unpin_shortcut
+                                                    else R.string.browser_pin_shortcut,
+                                                ),
+                                                leadingIcon = Icons.Rounded.PushPin,
+                                                onClick = {
+                                                    menuExpanded = false
+                                                    if (site.isPinned) onUnpinShortcut(site.host)
+                                                    else onPinShortcut(site.title, site.url)
+                                                },
+                                            )
+                                            ChromePopupMenuItem(
+                                                text = stringResource(R.string.browser_remove),
+                                                leadingIcon = Icons.Rounded.Delete,
+                                                tint = MaterialTheme.colorScheme.error,
+                                                onClick = {
+                                                    menuExpanded = false
+                                                    onRemoveShortcut(site.host)
+                                                },
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -351,6 +404,7 @@ internal fun NewTabPage(
 internal fun BrowserToolbar(
     tab: TabState,
     tabCount: Int,
+    hasOtherSectionTabs: Boolean = false,
     sniffedCount: Int,
     bottomToolbar: Boolean,
     toolbarColor: Color,
@@ -365,9 +419,11 @@ internal fun BrowserToolbar(
     onSnifferClick: () -> Unit,
     onTabsClick: () -> Unit,
     onSwitchTabByOffset: (Int) -> Boolean,
+    onSwitchToOtherSection: () -> Unit = {},
     onNewTabQuick: () -> Unit,
     onNewIncognitoTabQuick: () -> Unit,
     onCloseTabQuick: () -> Unit,
+    onCloseAllIncognitoQuick: () -> Unit = {},
     onMoreClick: () -> Unit,
     modifier: Modifier = Modifier,
     proxyStatus: ProxyStatus = ProxyStatus(),
@@ -376,6 +432,8 @@ internal fun BrowserToolbar(
     var backHistoryItems by remember { mutableStateOf<List<BackHistoryItem>>(emptyList()) }
     var showTabsQuickMenu by remember { mutableStateOf(false) }
     val density = LocalDensity.current
+    val haptics = LocalHapticFeedback.current
+    val motionScheme = MaterialTheme.motionScheme
     val scope = rememberCoroutineScope()
     val pillOffsetX = remember { Animatable(0f) }
     val swipeTabThresholdPx = with(density) { 56.dp.toPx() }
@@ -464,6 +522,31 @@ internal fun BrowserToolbar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (tab.isNewTab) {
+                    if (tab.isIncognito) {
+                        Surface(
+                            shape = QiShapes.Pill,
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            modifier = Modifier.padding(start = 10.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.VisibilityOff,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                                Text(
+                                    text = stringResource(R.string.browser_incognito_title),
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                            }
+                        }
+                    }
                     Spacer(modifier = Modifier.weight(1f))
                 } else {
                     Box(contentAlignment = Alignment.Center) {
@@ -510,6 +593,7 @@ internal fun BrowserToolbar(
                     // 地址胶囊支持水平滑动切换相邻标签、竖滑打开标签切换器
                     var dragSumX by remember { mutableFloatStateOf(0f) }
                     var dragSumY by remember { mutableFloatStateOf(0f) }
+                    var dragHapticFired by remember { mutableStateOf(false) }
                     Surface(
                         modifier = Modifier
                             .weight(1f)
@@ -520,6 +604,7 @@ internal fun BrowserToolbar(
                                     onDragStart = {
                                         dragSumX = 0f
                                         dragSumY = 0f
+                                        dragHapticFired = false
                                     },
                                     onDragEnd = {
                                         val isVertical = abs(dragSumY) > abs(dragSumX) * 1.2f
@@ -536,17 +621,28 @@ internal fun BrowserToolbar(
                                             onSwitchTabByOffset(offset)
                                         }
                                         scope.launch {
-                                            pillOffsetX.animateTo(0f, tween(160, easing = FastOutSlowInEasing))
+                                            pillOffsetX.animateTo(0f, motionScheme.fastSpatialSpec())
                                         }
                                     },
                                     onDragCancel = {
                                         scope.launch {
-                                            pillOffsetX.animateTo(0f, tween(160, easing = FastOutSlowInEasing))
+                                            pillOffsetX.animateTo(0f, motionScheme.fastSpatialSpec())
                                         }
                                     },
                                 ) { change, dragAmount ->
                                     dragSumX += dragAmount.x
                                     dragSumY += dragAmount.y
+                                    val isVertical = abs(dragSumY) > abs(dragSumX) * 1.2f
+                                    val crossedVertical = isVertical && if (bottomToolbar) {
+                                        dragSumY <= -swipeTabsThresholdPx
+                                    } else {
+                                        dragSumY >= swipeTabsThresholdPx
+                                    }
+                                    val crossedHorizontal = !isVertical && tabCount > 1 && abs(dragSumX) >= swipeTabThresholdPx
+                                    if (!dragHapticFired && (crossedVertical || crossedHorizontal)) {
+                                        dragHapticFired = true
+                                        haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                                    }
                                     if (abs(dragSumX) > abs(dragSumY) && tabCount > 1) {
                                         change.consume()
                                         val clamped = (dragSumX * 0.45f).coerceIn(-swipeTabThresholdPx, swipeTabThresholdPx)
@@ -562,7 +658,7 @@ internal fun BrowserToolbar(
                         Row(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(start = 6.dp, end = 2.dp),
+                                .padding(horizontal = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             if (proxyStatus.runtimeState != ProxyRuntimeState.Stopped) {
@@ -574,32 +670,43 @@ internal fun BrowserToolbar(
                                 }
                                 Box(
                                     modifier = Modifier
-                                        .padding(start = 6.dp)
+                                        .padding(start = 8.dp)
                                         .size(7.dp)
                                         .background(dotColor, CircleShape),
                                 )
                             }
+                            if (tab.isIncognito) {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(start = 6.dp)
+                                        .size(24.dp)
+                                        .background(
+                                            color = MaterialTheme.colorScheme.primaryContainer,
+                                            shape = CircleShape,
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.VisibilityOff,
+                                        contentDescription = stringResource(R.string.browser_incognito_title),
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                }
+                            }
                             Box(
                                 modifier = Modifier
-                                    .size(30.dp)
+                                    .size(36.dp)
                                     .clip(CircleShape)
                                     .clickable(onClick = onSiteInfoClick),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                if (tab.isIncognito) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.VisibilityOff,
-                                        contentDescription = stringResource(R.string.browser_incognito_title),
-                                        tint = subtleContentColor,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                } else {
-                                    SecurityIcon(
-                                        securityState = tab.securityState,
-                                        isLightToolbar = isLightToolbar,
-                                        defaultTint = subtleContentColor,
-                                    )
-                                }
+                                // 无痕模式下同样保留安全连接 / Tune 图标，无痕徽章独立前置避免掩盖证书风险
+                                SecurityIcon(
+                                    securityState = tab.securityState,
+                                    isLightToolbar = isLightToolbar,
+                                    defaultTint = subtleContentColor,
+                                )
                             }
                             if (tab.isLocationSpoofed && !tab.isNewTab) {
                                 Icon(
@@ -627,7 +734,7 @@ internal fun BrowserToolbar(
                             )
                             IconButton(
                                 onClick = onReloadOrStopClick,
-                                modifier = Modifier.size(34.dp),
+                                modifier = Modifier.size(38.dp),
                             ) {
                                 Icon(
                                     imageVector = if (tab.isLoading) Icons.Rounded.Close else Icons.Rounded.Refresh,
@@ -705,7 +812,7 @@ internal fun BrowserToolbar(
                                 .size(22.dp)
                                 .border(
                                     width = 1.8.dp,
-                                    color = contentColor,
+                                    color = if (tab.isIncognito) MaterialTheme.colorScheme.primary else contentColor,
                                     shape = QiShapes.Favicon,
                                 ),
                             contentAlignment = Alignment.Center,
@@ -716,15 +823,28 @@ internal fun BrowserToolbar(
                                     fontWeight = FontWeight.Bold,
                                     fontFeatureSettings = "tnum",
                                 ),
-                                color = contentColor,
+                                color = if (tab.isIncognito) MaterialTheme.colorScheme.primary else contentColor,
                             )
                         }
                     }
                     ChromePopupMenu(
                         expanded = showTabsQuickMenu,
                         onDismissRequest = { showTabsQuickMenu = false },
-                        minWidth = 210.dp,
+                        minWidth = 224.dp,
                     ) {
+                        if (hasOtherSectionTabs) {
+                            ChromePopupMenuItem(
+                                text = stringResource(
+                                    if (tab.isIncognito) R.string.browser_switch_to_normal_tabs
+                                    else R.string.browser_switch_to_incognito_tabs,
+                                ),
+                                leadingIcon = Icons.Rounded.SwapHoriz,
+                                onClick = {
+                                    showTabsQuickMenu = false
+                                    onSwitchToOtherSection()
+                                },
+                            )
+                        }
                         ChromePopupMenuItem(
                             text = stringResource(R.string.browser_new_tab),
                             leadingIcon = Icons.Rounded.Add,
@@ -749,21 +869,25 @@ internal fun BrowserToolbar(
                                 onCloseTabQuick()
                             },
                         )
+                        if (tab.isIncognito) {
+                            ChromePopupMenuItem(
+                                text = stringResource(R.string.browser_close_all_incognito),
+                                leadingIcon = Icons.Rounded.Delete,
+                                tint = MaterialTheme.colorScheme.error,
+                                onClick = {
+                                    showTabsQuickMenu = false
+                                    onCloseAllIncognitoQuick()
+                                },
+                            )
+                        }
                     }
                 }
 
                 Box(contentAlignment = Alignment.Center) {
-                    val moreHighlight = if (isMenuVisible) {
-                        if (isLightToolbar) Color.Black.copy(alpha = 0.09f)
-                        else Color.White.copy(alpha = 0.18f)
-                    } else {
-                        Color.Transparent
-                    }
+                    // 菜单展开时不再保留按钮圆底，避免从菜单右上圆角后方露出残影
                     IconButton(
                         onClick = onMoreClick,
-                        modifier = Modifier
-                            .size(44.dp)
-                            .background(moreHighlight, CircleShape),
+                        modifier = Modifier.size(44.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.MoreVert,
@@ -787,6 +911,7 @@ internal fun BrowserToolbar(
 @Composable
 internal fun FindInPageBar(
     state: FindInPageState,
+    isIncognito: Boolean = false,
     onQueryChange: (String) -> Unit,
     onFindPrev: () -> Unit,
     onFindNext: () -> Unit,
@@ -827,20 +952,22 @@ internal fun FindInPageBar(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                BasicTextField(
-                    value = state.query,
-                    onValueChange = onQueryChange,
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(
-                        color = MaterialTheme.colorScheme.onSurface,
-                    ),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { onFindNext() }),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(focusRequester),
-                )
+                IncognitoImeScope(isIncognito = isIncognito) {
+                    BasicTextField(
+                        value = state.query,
+                        onValueChange = onQueryChange,
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(
+                            color = MaterialTheme.colorScheme.onSurface,
+                        ),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { onFindNext() }),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(focusRequester),
+                    )
+                }
             }
             if (state.query.isNotEmpty()) {
                 val countText = if (state.numberOfMatches > 0) {
@@ -899,8 +1026,9 @@ private fun SecurityIcon(
     defaultTint: Color,
 ) {
     when (securityState) {
+        // 参考 Chrome：正常 HTTPS 使用 Tune 调谐图标提示可点击管理站点设置与广告拦截
         SecurityState.Secure -> Icon(
-            imageVector = Icons.Rounded.Lock,
+            imageVector = Icons.Rounded.Tune,
             contentDescription = stringResource(R.string.browser_secure),
             tint = defaultTint,
             modifier = Modifier.size(16.dp),

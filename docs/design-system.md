@@ -97,6 +97,14 @@ Qi 采用 **精致克制的 Chrome 145 / Material 3 Expressive** 设计语言：
 | **Danger** | `error` / `errorContainer` / `onErrorContainer` | `error` / `errorContainer` / `onErrorContainer` | 代理报错/超时、SSL 错误、受保护流、删除确认 |
 | **Neutral** | `onSurfaceVariant` / `surfaceContainerHigh` / `onSurfaceVariant` | 同左 | 已停止、未知延迟（`—` / `UDP`）、不可续传标识 |
 
+#### 3.4.1 标签分组色标（Tab Group Accent）
+
+标签分组使用**固定 6 色调色板**（蓝 / 青 / 绿 / 橙 / 紫 / 粉），定义于 `core/designsystem` 的 `QiGroupPaletteLight` / `QiGroupPaletteDark`，顺序与 `TabGroupColor` 枚举一一对应：
+
+- 不随系统动态取色漂移，确保同一分组在浅色 / 深色 / 无痕外观下始终可辨识。
+- 仅用于分组徽章、筛选 Chip 前导圆点与分组编辑器色板，**不承载成功 / 警告 / 危险等语义状态**。
+- feature 模块通过 `TabGroupColor.resolveColor(darkAppearance)` 取色，禁止自行硬编码分组色值。
+
 ### 3.5 深浅色判断统一规范
 
 全项目统一通过 `LocalQiThemeConfig.current.isDarkAppearance`（或 `MaterialTheme.colorScheme.surface.luminance() < 0.5f` 封装的单一函数 `isQiDarkAppearance()`）判断暗色状态，移除散落在各模块的手算 RGB 均值逻辑。

@@ -48,12 +48,11 @@ import com.dumese.qi.core.designsystem.theme.QiShapes
 import com.dumese.qi.core.designsystem.theme.qiElevatedOverlay
 
 
-private val ChromePopupEnterEasing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
 private val ChromePopupExitEasing = CubicBezierEasing(0.3f, 0.0f, 0.8f, 0.15f)
 
 /**
- * Chrome 145 风格弹出菜单：带 Emphasized Decelerate 缩放展开与快速收起动画，
- * 用于替换全局原生 DropdownMenu，保持与主页右上角溢出菜单一致的手感。
+ * Chrome 145 / M3E 风格弹出菜单：入场接入 [MaterialTheme.motionScheme] 弹性动效，
+ * 退场保持干脆收起，并统一浅/深色细描边以确保白色网页上的轮廓清晰度。
  */
 @Composable
 fun ChromePopupMenu(
@@ -69,10 +68,11 @@ fun ChromePopupMenu(
 
     val transition = rememberTransition(visibleState, label = "chrome_popup_menu")
     val isEntering = visibleState.targetState
+    val motionScheme = MaterialTheme.motionScheme
 
     val alpha by transition.animateFloat(
         transitionSpec = {
-            if (targetState) tween(durationMillis = 90, easing = LinearEasing)
+            if (targetState) motionScheme.fastEffectsSpec()
             else tween(durationMillis = 110, delayMillis = 15, easing = LinearEasing)
         },
         label = "popup_alpha",
@@ -80,26 +80,26 @@ fun ChromePopupMenu(
 
     val scaleX by transition.animateFloat(
         transitionSpec = {
-            if (targetState) tween(durationMillis = 230, easing = ChromePopupEnterEasing)
-            else tween(durationMillis = 160, easing = ChromePopupExitEasing)
+            if (targetState) motionScheme.fastSpatialSpec()
+            else tween(durationMillis = 150, easing = ChromePopupExitEasing)
         },
         label = "popup_scale_x",
-    ) { if (it) 1f else if (isEntering) 0.5f else 0.62f }
+    ) { if (it) 1f else if (isEntering) 0.72f else 0.78f }
 
     val scaleY by transition.animateFloat(
         transitionSpec = {
-            if (targetState) tween(durationMillis = 240, easing = ChromePopupEnterEasing)
-            else tween(durationMillis = 160, easing = ChromePopupExitEasing)
+            if (targetState) motionScheme.fastSpatialSpec()
+            else tween(durationMillis = 150, easing = ChromePopupExitEasing)
         },
         label = "popup_scale_y",
-    ) { if (it) 1f else if (isEntering) 0.3f else 0.52f }
+    ) { if (it) 1f else if (isEntering) 0.62f else 0.72f }
 
     val density = LocalDensity.current
     val slideOffsetPx = with(density) { (if (isEntering) -8.dp else -10.dp).toPx() }
     val offsetY by transition.animateFloat(
         transitionSpec = {
-            if (targetState) tween(durationMillis = 240, easing = ChromePopupEnterEasing)
-            else tween(durationMillis = 160, easing = ChromePopupExitEasing)
+            if (targetState) motionScheme.fastSpatialSpec()
+            else tween(durationMillis = 150, easing = ChromePopupExitEasing)
         },
         label = "popup_offset_y",
     ) { if (it) 0f else slideOffsetPx }
@@ -152,11 +152,12 @@ fun ChromePopupMenu(
             color = MaterialTheme.qiElevatedOverlay,
             shadowElevation = 8.dp,
             tonalElevation = 0.dp,
-            border = if (darkAppearance) {
-                BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-            } else {
-                null
-            },
+            border = BorderStroke(
+                0.5.dp,
+                MaterialTheme.colorScheme.outlineVariant.copy(
+                    alpha = if (darkAppearance) 0.6f else 0.4f,
+                ),
+            ),
         ) {
             Column(
                 modifier = Modifier

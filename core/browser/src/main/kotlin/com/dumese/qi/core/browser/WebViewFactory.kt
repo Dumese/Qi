@@ -29,6 +29,7 @@ class WebViewFactory @Inject constructor() {
         isIncognito: Boolean,
         settingsSnapshot: UserSettings = UserSettings(),
         isDesktopMode: Boolean = false,
+        incognitoBlockThirdPartyCookies: Boolean = true,
         webViewClient: QiWebViewClient,
         webChromeClient: QiWebChromeClient,
         onDownload: (url: String, userAgent: String, contentDisposition: String, mimeType: String, contentLength: Long) -> Unit,
@@ -73,7 +74,15 @@ class WebViewFactory @Inject constructor() {
             overScrollMode = WebView.OVER_SCROLL_IF_CONTENT_SCROLLS
 
             applySafeBrowsing(webViewInstance, settingsSnapshot.safeBrowsing)
-            applyThirdPartyCookies(webViewInstance, isIncognito, settingsSnapshot.blockThirdPartyCookies)
+            applyThirdPartyCookies(
+                webView = webViewInstance,
+                isIncognito = isIncognito,
+                block = if (isIncognito) {
+                    incognitoBlockThirdPartyCookies
+                } else {
+                    settingsSnapshot.blockThirdPartyCookies
+                },
+            )
             applyWebDarkMode(
                 webView = webViewInstance,
                 webDarkMode = settingsSnapshot.webDarkMode,

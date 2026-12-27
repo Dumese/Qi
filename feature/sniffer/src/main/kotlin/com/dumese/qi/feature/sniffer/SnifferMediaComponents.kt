@@ -37,12 +37,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -113,7 +113,14 @@ internal fun SnifferDownloadDialog(
     onDismiss: () -> Unit,
 ) {
     var fileName by remember(resource) { mutableStateOf(ResourceClassifier.extractDisplayName(resource.url)) }
-    var threadCount by remember(resource) { mutableIntStateOf(defaultThreads) }
+    val threadSliderState = remember(resource, defaultThreads) {
+        SliderState(
+            value = defaultThreads.coerceIn(1, 16).toFloat(),
+            steps = 14,
+            trackRange = 1f..16f,
+        )
+    }
+    val threadCount = threadSliderState.value.roundToInt().coerceIn(1, 16)
     var selectedVariant by remember(resource) { mutableStateOf(resource.variants.firstOrNull()) }
     val streamFallbackLabel = stringResource(R.string.sniffer_stream_default)
 
@@ -181,10 +188,8 @@ internal fun SnifferDownloadDialog(
                 style = MaterialTheme.typography.bodyMedium.tabularNumbers(),
             )
             Slider(
-                value = threadCount.toFloat(),
-                onValueChange = { threadCount = it.roundToInt().coerceIn(1, 16) },
-                valueRange = 1f..16f,
-                steps = 14,
+                state = threadSliderState,
+                onValueChange = { threadSliderState.value = it },
             )
             if (isProxyActive) {
                 Text(

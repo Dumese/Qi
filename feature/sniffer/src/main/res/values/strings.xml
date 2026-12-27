@@ -34,4 +34,13 @@
     <string name="sniffer_retry">Retry</string>
     <string name="sniffer_empty_desc">Play a video or browse a page and sniffed media will show up here.</string>
     <string name="sniffer_more_options">More options</string>
+    <string name="sniffer_pip">Picture-in-picture</string>
+    <string name="sniffer_pip_unavailable">Picture-in-picture is not available on this device</string>
+    <string name="sniffer_open_external">Open in external player</string>
+    <string name="sniffer_no_external_player">No external player app found</string>
+    <string name="sniffer_external_headers_unsupported">External players cannot receive the request headers this media requires</string>
+    <string name="sniffer_gesture_brightness">Brightness %1$d%%</string>
+    <string name="sniffer_gesture_volume">Volume %1$d%%</string>
+    <string name="sniffer_gesture_seek_forward">+10s</string>
+    <string name="sniffer_gesture_seek_backward">-10s</string>
 </resources>

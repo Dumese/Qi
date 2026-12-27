@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">Qi</string>
+    <string name="shortcut_new_tab">新しいタブ</string>
+    <string name="shortcut_new_incognito">シークレットタブ</string>
+    <string name="shortcut_search">検索</string>
+    <string name="incognito_notif_channel">シークレットセッション</string>
+    <string name="incognito_notif_title">すべてのシークレットタブを閉じる</string>
+    <plurals name="incognito_notif_text">
+        <item quantity="other">%1$d 個のシークレットタブが開いています · タップして閉じて消去</item>
+    </plurals>
+    <string name="incognito_lock_title">シークレットタブはロック中です</string>
+    <string name="incognito_lock_desc">開いているシークレットタブを表示するには本人確認が必要です。</string>
+    <string name="incognito_lock_unlock">ロックを解除</string>
+    <string name="incognito_lock_switch_normal">通常のタブを表示</string>
+    <string name="incognito_lock_prompt_title">Qi シークレットのロック解除</string>
+    <string name="incognito_lock_prompt_subtitle">生体認証または画面ロックを確認してください</string>
+</resources>

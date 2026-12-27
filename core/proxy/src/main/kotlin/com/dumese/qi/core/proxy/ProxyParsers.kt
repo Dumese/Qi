@@ -1,9 +1,9 @@
 package com.dumese.qi.core.proxy
 
+import com.dumese.qi.core.model.ProxyDomainPolicy
 import com.dumese.qi.core.model.ProxyMode
 import com.dumese.qi.core.model.ProxyNode
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
@@ -416,6 +416,7 @@ object SingBoxConfigGenerator {
         password: String = "",
         preferredNodeTag: String? = null,
         allowPinSha256Insecure: Boolean = false,
+        domainRules: Map<String, ProxyDomainPolicy> = emptyMap(),
     ): String {
         val usedTags = reservedTags.toMutableSet()
         val validNodes = nodes.mapNotNull { node ->
@@ -477,6 +478,19 @@ object SingBoxConfigGenerator {
             add(buildJsonObject { put("type", "direct"); put("tag", "direct") })
         }
 
+        val normalizedDomainRules = domainRules.entries
+            .mapNotNull { (rawHost, policy) ->
+                val host = rawHost.trim().lowercase().trimEnd('.')
+                if (host.isNotEmpty() && '.' in host && !host.any { it.isWhitespace() }) {
+                    host to policy
+                } else {
+                    null
+                }
+            }
+            .toMap()
+        val customProxyDomains = normalizedDomainRules.filterValues { it == ProxyDomainPolicy.Proxy }.keys.sorted()
+        val customDirectDomains = normalizedDomainRules.filterValues { it == ProxyDomainPolicy.Direct }.keys.sorted()
+
         val routeRules = buildJsonArray {
             add(
                 buildJsonObject {
@@ -484,6 +498,26 @@ object SingBoxConfigGenerator {
                     put("outbound", "direct")
                 },
             )
+            if (mode != ProxyMode.Direct && customDirectDomains.isNotEmpty()) {
+                add(
+                    buildJsonObject {
+                        put("domain_suffix", buildJsonArray {
+                            customDirectDomains.forEach { add(JsonPrimitive(it)) }
+                        })
+                        put("outbound", "direct")
+                    },
+                )
+            }
+            if (mode == ProxyMode.Rule && customProxyDomains.isNotEmpty()) {
+                add(
+                    buildJsonObject {
+                        put("domain_suffix", buildJsonArray {
+                            customProxyDomains.forEach { add(JsonPrimitive(it)) }
+                        })
+                        put("outbound", "proxy")
+                    },
+                )
+            }
             when (mode) {
                 ProxyMode.Rule -> {
                     add(
@@ -529,14 +563,39 @@ object SingBoxConfigGenerator {
                     },
                 )
             })
-            if (mode == ProxyMode.Rule) {
+            val includeCustomDnsRules =
+                (mode != ProxyMode.Direct && customDirectDomains.isNotEmpty()) ||
+                    (mode == ProxyMode.Rule && customProxyDomains.isNotEmpty())
+            if (includeCustomDnsRules) {
                 put("rules", buildJsonArray {
-                    add(
-                        buildJsonObject {
-                            put("rule_set", "geosite-cn")
-                            put("server", "local")
-                        },
-                    )
+                    if (customDirectDomains.isNotEmpty()) {
+                        add(
+                            buildJsonObject {
+                                put("domain_suffix", buildJsonArray {
+                                    customDirectDomains.forEach { add(JsonPrimitive(it)) }
+                                })
+                                put("server", "local")
+                            },
+                        )
+                    }
+                    if (mode == ProxyMode.Rule && customProxyDomains.isNotEmpty()) {
+                        add(
+                            buildJsonObject {
+                                put("domain_suffix", buildJsonArray {
+                                    customProxyDomains.forEach { add(JsonPrimitive(it)) }
+                                })
+                                put("server", "remote")
+                            },
+                        )
+                    }
+                    if (mode == ProxyMode.Rule) {
+                        add(
+                            buildJsonObject {
+                                put("rule_set", "geosite-cn")
+                                put("server", "local")
+                            },
+                        )
+                    }
                 })
             }
             put("final", if (mode == ProxyMode.Direct) "local" else "remote")

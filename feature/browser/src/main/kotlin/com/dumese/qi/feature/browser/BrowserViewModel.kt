@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.dumese.qi.core.adblock.AdBlockEngine
 import com.dumese.qi.core.browser.BackHistoryItem
+import com.dumese.qi.core.browser.BlockedRequestInfo
 import com.dumese.qi.core.browser.BrowserRequest
 import com.dumese.qi.core.browser.CustomViewState
 import com.dumese.qi.core.browser.FindInPageState
@@ -28,10 +29,13 @@ import com.dumese.qi.core.model.ClearTimeRange
 import com.dumese.qi.core.model.HistoryEntry
 import com.dumese.qi.core.model.NewDownloadRequest
 import com.dumese.qi.core.model.PermissionPolicy
+import com.dumese.qi.core.model.PinnedShortcut
+import com.dumese.qi.core.model.ProxyDomainPolicy
 import com.dumese.qi.core.model.ProxyMode
 import com.dumese.qi.core.model.ProxyRuntimeState
 import com.dumese.qi.core.model.SearchEngine
 import com.dumese.qi.core.model.SiteSetting
+import com.dumese.qi.core.model.UserSettings
 import com.dumese.qi.core.model.WebDarkMode
 import com.dumese.qi.core.proxy.ProxyController
 import com.dumese.qi.core.proxy.ProxyStatus
@@ -41,6 +45,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -63,23 +68,40 @@ data class TopSiteShortcut(
     val url: String,
     val title: String,
     val visitCount: Int,
+    val isPinned: Boolean = false,
 )
 
 internal fun buildTopSiteShortcuts(
     entries: List<HistoryEntry>,
     hiddenHosts: Set<String>,
+    pinnedShortcuts: List<PinnedShortcut> = emptyList(),
     limit: Int = 8,
 ): List<TopSiteShortcut> {
-    if (entries.isEmpty()) return emptyList()
-    val hiddenNormalized = hiddenHosts.map { it.lowercase() }.toSet()
+    val pinned = pinnedShortcuts
+        .filter { UrlResolver.isHttpOrHttpsUrl(it.url) }
+        .distinctBy { it.host.lowercase() }
+        .take(limit)
+        .map {
+            TopSiteShortcut(
+                host = it.host.lowercase(),
+                url = it.url,
+                title = it.title.ifBlank { it.host },
+                visitCount = Int.MAX_VALUE,
+                isPinned = true,
+            )
+        }
+    val remainingSlots = (limit - pinned.size).coerceAtLeast(0)
+    if (remainingSlots == 0 || entries.isEmpty()) return pinned
+
+    val excludedHosts = (hiddenHosts + pinned.map { it.host }).map { it.lowercase() }.toSet()
     val grouped = LinkedHashMap<String, MutableList<HistoryEntry>>()
     entries.forEach { entry ->
         if (!UrlResolver.isHttpOrHttpsUrl(entry.url)) return@forEach
         val host = UrlResolver.extractHost(entry.url).lowercase()
-        if (host.isBlank() || host in hiddenNormalized) return@forEach
+        if (host.isBlank() || host in excludedHosts) return@forEach
         grouped.getOrPut(host) { mutableListOf() }.add(entry)
     }
-    return grouped.entries.map { (host, hostEntries) ->
+    val dynamic = grouped.entries.map { (host, hostEntries) ->
         val representative = hostEntries.maxWithOrNull(
             compareBy<HistoryEntry> { it.visitCount }.thenBy { it.lastVisitAt },
         ) ?: hostEntries.first()
@@ -91,6 +113,7 @@ internal fun buildTopSiteShortcuts(
                 url = representative.url,
                 title = representative.title.ifBlank { host },
                 visitCount = totalVisits,
+                isPinned = false,
             ),
             totalVisits,
             latestVisit,
@@ -98,7 +121,19 @@ internal fun buildTopSiteShortcuts(
     }.sortedWith(
         compareByDescending<Triple<TopSiteShortcut, Int, Long>> { it.second }
             .thenByDescending { it.third },
-    ).take(limit).map { it.first }
+    ).take(remainingSlots).map { it.first }
+    return pinned + dynamic
+}
+
+internal fun hideTopSiteFromSettings(settings: UserSettings, host: String): UserSettings {
+    val normalized = host.trim().lowercase()
+    if (normalized.isEmpty()) return settings
+    return settings.copy(
+        pinnedShortcuts = settings.pinnedShortcuts.filterNot {
+            it.host.equals(normalized, ignoreCase = true)
+        },
+        hiddenShortcutHosts = settings.hiddenShortcutHosts + normalized,
+    )
 }
 
 data class BrowserUiState(
@@ -110,10 +145,14 @@ data class BrowserUiState(
     val toolbarAutoHide: Boolean = true,
     val bottomToolbar: Boolean = false,
     val incognitoSecureFlag: Boolean = true,
+    val incognitoBlockThirdPartyCookies: Boolean = true,
+    val searchSuggestionsEnabled: Boolean = false,
     val downloadThreads: Int = 4,
     val isBookmarked: Boolean = false,
     val isSiteAdBlockEnabled: Boolean = true,
+    val blockedRequests: List<BlockedRequestInfo> = emptyList(),
     val currentSiteSetting: SiteSetting? = null,
+    val currentSiteProxyPolicy: ProxyDomainPolicy? = null,
     val webDarkMode: WebDarkMode = WebDarkMode.FollowApp,
     val proxyStatus: ProxyStatus = ProxyStatus(),
     val searchEngines: List<SearchEngine> = SearchEngine.BuiltIn,
@@ -127,6 +166,7 @@ data class BrowserUiState(
 ) {
     val activeSearchEngine: SearchEngine get() = overrideSearchEngine ?: defaultSearchEngine
     val displayedTabCount: Int get() = if (tab.isIncognito) incognitoTabCount.coerceAtLeast(1) else normalTabCount.coerceAtLeast(1)
+    val hasOtherSectionTabs: Boolean get() = if (tab.isIncognito) normalTabCount > 0 else incognitoTabCount > 0
     val isProxyRunning: Boolean get() = proxyStatus.runtimeState == ProxyRuntimeState.Running && proxyStatus.mode != ProxyMode.Direct
 }
 
@@ -152,6 +192,7 @@ class BrowserViewModel @Inject constructor(
     private val isMenuVisible = MutableStateFlow(false)
     private val overrideSearchEngine = MutableStateFlow<SearchEngine?>(null)
     private val suggestions = MutableStateFlow<List<AddressSuggestion>>(emptyList())
+    private val incognitoAdBlockVersion = MutableStateFlow(0)
     private var suggestionJob: Job? = null
 
     init {
@@ -186,7 +227,20 @@ class BrowserViewModel @Inject constructor(
         historyRepository.observeRecent(200),
         userSettingsRepository.userSettings,
     ) { entries, settings ->
-        buildTopSiteShortcuts(entries, settings.hiddenShortcutHosts)
+        buildTopSiteShortcuts(
+            entries = entries,
+            hiddenHosts = settings.hiddenShortcutHosts,
+            pinnedShortcuts = settings.pinnedShortcuts,
+        )
+    }
+
+    private val extraStateFlow = combine(
+        topSitesFlow,
+        tabManager.incognitoBlockThirdPartyCookies,
+        tabManager.blockedRequests,
+        incognitoAdBlockVersion,
+    ) { topSites, incogCookies, blockedMap, adBlockVer ->
+        ExtraTuple(topSites, incogCookies, blockedMap, adBlockVer)
     }
 
     val uiState: StateFlow<BrowserUiState> = combine(
@@ -217,12 +271,19 @@ class BrowserViewModel @Inject constructor(
         ) { editing, menu, overrideEngine, sugg, find ->
             OverlayTuple(editing, menu, overrideEngine, sugg, find)
         },
-        topSitesFlow,
-    ) { tabTuple, dataTuple, overlay, topSites ->
+        extraStateFlow,
+    ) { tabTuple, dataTuple, overlay, extra ->
         val host = UrlResolver.extractHost(tabTuple.tab.url)
-        val siteBlocked = host.isNotBlank() && adBlockEngine.isSiteWhitelisted(host)
+        val normalizedHost = host.lowercase().removePrefix("www.")
+        val siteWhitelisted = host.isNotBlank() &&
+            adBlockEngine.isSiteWhitelisted(host, isIncognito = tabTuple.tab.isIncognito)
         val defaultEngine = dataTuple.engines.firstOrNull { it.id == dataTuple.settings.searchEngineId }
             ?: SearchEngine.defaultForLocale()
+        val proxyPolicy = if (normalizedHost.isNotBlank() && !tabTuple.tab.isIncognito) {
+            dataTuple.settings.proxyDomainRules[normalizedHost]
+        } else {
+            null
+        }
         BrowserUiState(
             tab = tabTuple.tab,
             customView = tabTuple.customView,
@@ -232,10 +293,14 @@ class BrowserViewModel @Inject constructor(
             toolbarAutoHide = dataTuple.settings.toolbarAutoHide,
             bottomToolbar = dataTuple.settings.bottomToolbar,
             incognitoSecureFlag = dataTuple.settings.incognitoSecureFlag,
+            incognitoBlockThirdPartyCookies = extra.incognitoBlockCookies,
+            searchSuggestionsEnabled = dataTuple.settings.searchSuggestionsEnabled,
             downloadThreads = dataTuple.settings.downloadThreads,
             isBookmarked = dataTuple.bookmarked,
-            isSiteAdBlockEnabled = !siteBlocked,
-            currentSiteSetting = dataTuple.siteSetting,
+            isSiteAdBlockEnabled = !siteWhitelisted,
+            blockedRequests = extra.blockedMap[tabTuple.tab.id].orEmpty(),
+            currentSiteSetting = if (tabTuple.tab.isIncognito) null else dataTuple.siteSetting,
+            currentSiteProxyPolicy = proxyPolicy,
             webDarkMode = dataTuple.settings.webDarkMode,
             proxyStatus = dataTuple.proxy,
             searchEngines = dataTuple.engines,
@@ -245,7 +310,7 @@ class BrowserViewModel @Inject constructor(
             isMenuVisible = overlay.menu,
             findState = overlay.findState,
             suggestions = overlay.suggestions,
-            topSites = if (tabTuple.tab.isIncognito) emptyList() else topSites,
+            topSites = if (tabTuple.tab.isIncognito) emptyList() else extra.topSites,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -253,8 +318,15 @@ class BrowserViewModel @Inject constructor(
         initialValue = BrowserUiState(),
     )
 
+    private data class ExtraTuple(
+        val topSites: List<TopSiteShortcut>,
+        val incognitoBlockCookies: Boolean,
+        val blockedMap: Map<String, List<BlockedRequestInfo>>,
+        val incognitoAdBlockVersion: Int,
+    )
+
     private data class DataTuple(
-        val settings: com.dumese.qi.core.model.UserSettings,
+        val settings: UserSettings,
         val engines: List<SearchEngine>,
         val proxy: ProxyStatus,
         val bookmarked: Boolean,
@@ -302,22 +374,55 @@ class BrowserViewModel @Inject constructor(
 
     fun updateSuggestions(query: String) {
         suggestionJob?.cancel()
-        // Never leak or query history/bookmarks suggestions when browsing incognito
-        if (uiState.value.tab.isIncognito || query.isBlank()) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) {
             suggestions.value = emptyList()
             return
         }
+        val snapshot = uiState.value
+        val isIncognito = snapshot.tab.isIncognito
         suggestionJob = viewModelScope.launch {
-            val bookmarks = bookmarkRepository.search(query, limit = 3).map {
-                AddressSuggestion.BookmarkItem(
-                    key = "bm_${it.id}",
-                    title = it.title,
-                    url = it.url,
-                )
+            // 无痕模式下仅匹配书签，不查询历史也不发起在线联想请求
+            if (isIncognito) {
+                suggestions.value = bookmarkRepository.search(trimmed, limit = 3).map {
+                    AddressSuggestion.BookmarkItem(
+                        key = "bm_${it.id}",
+                        title = it.title,
+                        url = it.url,
+                    )
+                }
+                return@launch
             }
-            val bookmarkUrls = bookmarks.map { it.url }.toSet()
-            val history = historyRepository.search(query, limit = 5)
-                .filter { it.url !in bookmarkUrls }
+            val openTabs = tabManager.tabs.value
+                .filter { tab ->
+                    !tab.isIncognito &&
+                        tab.id != snapshot.tab.id &&
+                        !tab.isNewTab &&
+                        (tab.title.contains(trimmed, ignoreCase = true) ||
+                            tab.url.contains(trimmed, ignoreCase = true))
+                }
+                .take(2)
+                .map { tab ->
+                    AddressSuggestion.OpenTabItem(
+                        key = "tab_${tab.id}",
+                        title = tab.title.ifBlank { UrlResolver.extractHost(tab.url) },
+                        url = tab.url,
+                        tabId = tab.id,
+                    )
+                }
+            val openTabUrls = openTabs.map { it.url }.toSet()
+            val bookmarks = bookmarkRepository.search(trimmed, limit = 3)
+                .filter { it.url !in openTabUrls }
+                .map {
+                    AddressSuggestion.BookmarkItem(
+                        key = "bm_${it.id}",
+                        title = it.title,
+                        url = it.url,
+                    )
+                }
+            val seenUrls = openTabUrls + bookmarks.map { it.url }
+            val history = historyRepository.search(trimmed, limit = 5)
+                .filter { it.url !in seenUrls }
                 .take(4)
                 .map {
                     AddressSuggestion.HistoryItem(
@@ -327,8 +432,28 @@ class BrowserViewModel @Inject constructor(
                         id = it.id,
                     )
                 }
-            // Top-down relevance order to sit right beneath the Chrome-style top address bar
-            suggestions.value = bookmarks + history
+            val localList: List<AddressSuggestion> = openTabs + bookmarks + history
+            suggestions.value = localList
+
+            if (snapshot.searchSuggestionsEnabled && trimmed.length >= 2) {
+                delay(180L)
+                val remoteQueries = SearchSuggestClient.fetch(
+                    okHttpClient = okHttpClient,
+                    engine = snapshot.activeSearchEngine,
+                    query = trimmed,
+                    limit = 4,
+                )
+                if (remoteQueries.isNotEmpty()) {
+                    val remoteItems = remoteQueries.mapIndexed { idx, q ->
+                        AddressSuggestion.RemoteSearchItem(
+                            key = "remote_${idx}_$q",
+                            title = q,
+                            query = q,
+                        )
+                    }
+                    suggestions.value = localList + remoteItems
+                }
+            }
         }
     }
 
@@ -414,20 +539,50 @@ class BrowserViewModel @Inject constructor(
     }
 
     fun allowExternalAppForHost(host: String) {
-        if (host.isBlank()) return
+        if (host.isBlank() || uiState.value.tab.isIncognito) return
         viewModelScope.launch {
             val existing = siteSettingRepository.get(host) ?: SiteSetting(host = host)
             siteSettingRepository.upsert(existing.copy(externalAppAllowed = true))
         }
     }
 
-    fun openUrlInNewTab(url: String, isIncognito: Boolean = false) {
-        tabManager.createTab(
+    fun openUrlInNewTab(
+        url: String,
+        isIncognito: Boolean = false,
+        select: Boolean = true,
+    ): String {
+        return tabManager.createTab(
             url = url,
             isIncognito = isIncognito,
             parentId = tabManager.activeTabId.value,
-            select = true,
+            select = select,
         )
+    }
+
+    fun selectTab(tabId: String) {
+        closeAddressBar()
+        closeMenu()
+        tabManager.selectTab(tabId)
+    }
+
+    fun switchToOtherSection(): Boolean {
+        closeMenu()
+        closeAddressBar()
+        return tabManager.switchToSection(isIncognito = !uiState.value.tab.isIncognito)
+    }
+
+    fun closeAllIncognitoTabs() {
+        closeMenu()
+        closeAddressBar()
+        tabManager.closeAllTabs(isIncognito = true)
+    }
+
+    fun setIncognitoBlockThirdPartyCookies(block: Boolean) {
+        tabManager.setIncognitoBlockThirdPartyCookies(block)
+    }
+
+    fun proceedPastSslError() {
+        tabManager.proceedPastSslError()
     }
 
     fun enqueueSimpleDownload(url: String, isIncognito: Boolean, onStarted: () -> Unit) {
@@ -453,8 +608,17 @@ class BrowserViewModel @Inject constructor(
     }
 
     fun toggleAdBlockForCurrentSite() {
-        val host = UrlResolver.extractHost(uiState.value.tab.url)
+        val tab = uiState.value.tab
+        val host = UrlResolver.extractHost(tab.url)
         if (host.isBlank()) return
+        // 无痕模式下仅改内存会话白名单，避免把无痕访问域名写入磁盘数据库
+        if (tab.isIncognito) {
+            val currentlyWhitelisted = adBlockEngine.isSiteWhitelisted(host, isIncognito = true)
+            adBlockEngine.setIncognitoSiteWhitelisted(host, !currentlyWhitelisted)
+            incognitoAdBlockVersion.value++
+            tabManager.reload()
+            return
+        }
         viewModelScope.launch {
             val existing = siteSettingRepository.get(host) ?: SiteSetting(host = host)
             val nextEnabled = !existing.adBlockEnabled
@@ -464,7 +628,31 @@ class BrowserViewModel @Inject constructor(
         }
     }
 
+    fun allowBlockedRequestHost(host: String) {
+        if (host.isBlank()) return
+        adBlockEngine.allowRequestHost(host, isIncognito = uiState.value.tab.isIncognito)
+        tabManager.reload()
+    }
+
+    fun setCurrentSiteProxyPolicy(policy: ProxyDomainPolicy?) {
+        val tab = uiState.value.tab
+        if (tab.isIncognito) return
+        val normalized = UrlResolver.extractHost(tab.url).lowercase().removePrefix("www.")
+        if (normalized.isBlank()) return
+        viewModelScope.launch {
+            userSettingsRepository.update { settings ->
+                val updated = if (policy == null) {
+                    settings.proxyDomainRules - normalized
+                } else {
+                    settings.proxyDomainRules + (normalized to policy)
+                }
+                settings.copy(proxyDomainRules = updated)
+            }
+        }
+    }
+
     fun updateCurrentSitePermission(resource: String, policy: PermissionPolicy) {
+        if (uiState.value.tab.isIncognito) return
         val url = uiState.value.tab.url
         if (url.isBlank()) return
         updatePermissionPolicy(url, listOf(resource), policy)
@@ -475,6 +663,7 @@ class BrowserViewModel @Inject constructor(
         resources: List<String>,
         policy: PermissionPolicy,
     ) {
+        if (uiState.value.tab.isIncognito) return
         val host = UrlResolver.extractHost(origin).lowercase()
         if (host.isBlank()) return
         viewModelScope.launch {
@@ -669,12 +858,41 @@ class BrowserViewModel @Inject constructor(
 
     fun toggleDesktopMode() = tabManager.toggleDesktopMode()
 
-    fun hideTopSite(host: String) {
+    fun pinShortcut(title: String, url: String) {
+        val cleanUrl = url.trim()
+        val host = UrlResolver.extractHost(cleanUrl).lowercase()
+        if (host.isBlank() || !UrlResolver.isHttpOrHttpsUrl(cleanUrl)) return
+        val label = title.trim().ifBlank { host }
+        viewModelScope.launch {
+            userSettingsRepository.update { settings ->
+                val deduped = settings.pinnedShortcuts.filterNot { it.host.equals(host, ignoreCase = true) }
+                settings.copy(
+                    pinnedShortcuts = deduped + PinnedShortcut(host = host, url = cleanUrl, title = label),
+                    hiddenShortcutHosts = settings.hiddenShortcutHosts - host,
+                )
+            }
+        }
+    }
+
+    fun unpinShortcut(host: String) {
         val normalized = host.trim().lowercase()
         if (normalized.isEmpty()) return
         viewModelScope.launch {
-            userSettingsRepository.update {
-                it.copy(hiddenShortcutHosts = it.hiddenShortcutHosts + normalized)
+            userSettingsRepository.update { settings ->
+                settings.copy(
+                    pinnedShortcuts = settings.pinnedShortcuts.filterNot {
+                        it.host.equals(normalized, ignoreCase = true)
+                    },
+                )
+            }
+        }
+    }
+
+    fun hideTopSite(host: String) {
+        if (host.isBlank()) return
+        viewModelScope.launch {
+            userSettingsRepository.update { settings ->
+                hideTopSiteFromSettings(settings, host)
             }
         }
     }

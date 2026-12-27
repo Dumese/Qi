@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -46,13 +47,14 @@ fun QiSearchTopBar(
     onSearch: (() -> Unit)? = null,
     onClose: (() -> Unit)? = null,
     focusRequester: FocusRequester? = null,
+    containerColor: Color = MaterialTheme.qiPillContainer,
 ) {
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .height(40.dp),
         shape = QiShapes.Pill,
-        color = MaterialTheme.qiPillContainer,
+        color = containerColor,
     ) {
         Row(
             modifier = Modifier

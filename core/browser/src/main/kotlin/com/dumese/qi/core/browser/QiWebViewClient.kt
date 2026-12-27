@@ -16,8 +16,10 @@ import com.dumese.qi.core.adblock.AdResourceType
 import com.dumese.qi.core.common.url.UrlResolver
 import java.io.ByteArrayInputStream
 import java.net.URISyntaxException
+import java.security.MessageDigest
 
 class QiWebViewClient(
+    private val isIncognito: Boolean = false,
     private val onStateUpdate: (WebView, (TabState) -> TabState) -> Unit,
     private val onPageStartedCallback: (url: String) -> Unit = {},
     private val onPageFinishedCallback: (url: String, title: String) -> Unit = { _, _ -> },
@@ -26,6 +28,8 @@ class QiWebViewClient(
     private val onShouldBlockRequest: (url: String, pageUrl: String, type: AdResourceType) -> Boolean = { _, _, _ -> false },
     private val onObserveRequest: (url: String, mime: String, pageUrl: String, headers: Map<String, String>) -> Unit = { _, _, _, _ -> },
     private val onBlockedIncrement: () -> Unit = {},
+    private val onBlockedRequest: (url: String) -> Unit = {},
+    private val onShouldAllowSslError: (host: String, fingerprint: String) -> Boolean = { _, _ -> false },
     private val onCheckExternalAppAllowed: (host: String) -> Boolean = { false },
     private val onExternalAppRequest: (BrowserRequest.ExternalApp) -> Unit,
     private val onRenderProcessCrashed: () -> Unit,
@@ -82,6 +86,7 @@ class QiWebViewClient(
 
         if (onShouldBlockRequest(url, pageUrl, type)) {
             onBlockedIncrement()
+            onBlockedRequest(url)
             return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
         }
 
@@ -134,7 +139,8 @@ class QiWebViewClient(
                         intent = intent,
                         appLabel = label,
                         host = host,
-                        allowRemember = isMainFrame,
+                        allowRemember = isMainFrame && !isIncognito,
+                        isIncognito = isIncognito,
                     ),
                 )
             }
@@ -179,7 +185,8 @@ class QiWebViewClient(
                         intent = intent,
                         appLabel = label,
                         host = host,
-                        allowRemember = isMainFrame,
+                        allowRemember = isMainFrame && !isIncognito,
+                        isIncognito = isIncognito,
                     ),
                 )
             }
@@ -220,6 +227,7 @@ class QiWebViewClient(
                 securityState = securityStateFor(safeUrl),
                 sslErrorUrl = null,
                 sslErrorMessage = null,
+                sslErrorFingerprint = null,
                 loadErrorUrl = null,
                 loadErrorMessage = null,
                 isCrashed = false,
@@ -276,9 +284,15 @@ class QiWebViewClient(
     }
 
     override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
-        // Default safe behavior per spec: always cancel and show error UI
-        handler.cancel()
         val failingUrl = error.url.orEmpty()
+        val host = UrlResolver.extractHost(failingUrl).lowercase()
+        val fingerprint = computeSslFingerprint(error)
+        if (host.isNotEmpty() && onShouldAllowSslError(host, fingerprint)) {
+            handler.proceed()
+            return
+        }
+        // 默认安全策略：取消加载并展示错误页，仅在用户手动确认当前证书指纹后临时放行
+        handler.cancel()
         onStateUpdate(view) { state ->
             state.copy(
                 isLoading = false,
@@ -286,8 +300,19 @@ class QiWebViewClient(
                 securityState = SecurityState.Error,
                 sslErrorUrl = failingUrl,
                 sslErrorMessage = sslErrorReason(error.primaryError),
+                sslErrorFingerprint = fingerprint,
             )
         }
+    }
+
+    private fun computeSslFingerprint(error: SslError): String {
+        val encoded = runCatching { error.certificate?.x509Certificate?.encoded }.getOrNull()
+        val bytes = encoded ?: error.certificate?.toString().orEmpty().encodeToByteArray()
+        return runCatching {
+            MessageDigest.getInstance("SHA-256")
+                .digest(bytes)
+                .joinToString("") { "%02x".format(it) }
+        }.getOrDefault(error.primaryError.toString())
     }
 
     override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {

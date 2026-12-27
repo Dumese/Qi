@@ -34,4 +34,13 @@
     <string name="sniffer_retry">重试</string>
     <string name="sniffer_empty_desc">播放视频或浏览网页后，嗅探到的媒体资源会显示在这里。</string>
     <string name="sniffer_more_options">更多操作</string>
+    <string name="sniffer_pip">画中画</string>
+    <string name="sniffer_pip_unavailable">当前设备不支持画中画</string>
+    <string name="sniffer_open_external">外部播放器打开</string>
+    <string name="sniffer_no_external_player">未找到可用的外部播放器</string>
+    <string name="sniffer_external_headers_unsupported">外部播放器无法携带此媒体所需的请求头</string>
+    <string name="sniffer_gesture_brightness">亮度 %1$d%%</string>
+    <string name="sniffer_gesture_volume">音量 %1$d%%</string>
+    <string name="sniffer_gesture_seek_forward">快进 10 秒</string>
+    <string name="sniffer_gesture_seek_backward">后退 10 秒</string>
 </resources>

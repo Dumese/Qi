@@ -9,6 +9,7 @@ data object BrowserNavKey : NavKey
 
 fun EntryProviderScope<NavKey>.browserEntries(
     isSystemBarsActive: () -> Boolean = { true },
+    quickSearchToken: Int = 0,
     onOpenTabs: () -> Unit = {},
     onOpenBookmarks: () -> Unit = {},
     onOpenHistory: () -> Unit = {},
@@ -22,6 +23,7 @@ fun EntryProviderScope<NavKey>.browserEntries(
     entry<BrowserNavKey> {
         BrowserRoute(
             isSystemBarsActive = isSystemBarsActive(),
+            quickSearchToken = quickSearchToken,
             onOpenTabs = onOpenTabs,
             onOpenBookmarks = onOpenBookmarks,
             onOpenHistory = onOpenHistory,

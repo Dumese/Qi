@@ -25,6 +25,8 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Link
@@ -44,14 +46,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -64,6 +65,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.dumese.qi.core.browser.BlockedRequestInfo
 import com.dumese.qi.core.browser.BrowserRequest
 import com.dumese.qi.core.browser.LongPressTargetType
 import com.dumese.qi.core.browser.SecurityState
@@ -72,6 +74,7 @@ import com.dumese.qi.core.designsystem.theme.qiStatusColors
 import com.dumese.qi.core.designsystem.theme.tabularNumbers
 import com.dumese.qi.core.download.DownloadFileNameResolver
 import com.dumese.qi.core.model.PermissionPolicy
+import com.dumese.qi.core.model.ProxyDomainPolicy
 import com.dumese.qi.core.model.SiteSetting
 import com.dumese.qi.core.designsystem.theme.QiShapes
 import com.dumese.qi.core.designsystem.theme.qiPillContainer
@@ -96,7 +99,7 @@ internal fun ExternalAppDialog(
         text = {
             Column {
                 Text(stringResource(R.string.browser_external_app_message, request.appLabel))
-                if (request.allowRemember && request.host.isNotBlank()) {
+                if (request.allowRemember && !request.isIncognito && request.host.isNotBlank()) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.padding(top = 8.dp),
@@ -128,7 +131,7 @@ internal fun ExternalAppDialog(
 internal fun LongPressSheet(
     request: BrowserRequest.LongPress,
     onLoadImagePreview: suspend (url: String, isIncognito: Boolean) -> Bitmap?,
-    onOpenInNewTab: (url: String, isIncognito: Boolean) -> Unit,
+    onOpenInNewTab: (url: String, isIncognito: Boolean, select: Boolean) -> Unit,
     onCopyUrl: (url: String) -> Unit,
     onShareUrl: (url: String) -> Unit,
     onDownload: (url: String, isIncognito: Boolean) -> Unit,
@@ -143,11 +146,7 @@ internal fun LongPressSheet(
         }
     }
 
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    QiModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-    ) {
+    QiModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -199,11 +198,20 @@ internal fun LongPressSheet(
             )
             when (request.type) {
                 LongPressTargetType.Link -> {
-                    SheetActionRow(Icons.Rounded.Add, stringResource(R.string.browser_new_tab)) {
-                        onOpenInNewTab(targetUrl, request.isIncognito)
-                    }
-                    SheetActionRow(Icons.Rounded.VisibilityOff, stringResource(R.string.browser_new_incognito_tab)) {
-                        onOpenInNewTab(targetUrl, true)
+                    if (request.isIncognito) {
+                        SheetActionRow(Icons.Rounded.VisibilityOff, stringResource(R.string.browser_open_in_incognito_bg_tab)) {
+                            onOpenInNewTab(targetUrl, true, false)
+                        }
+                        SheetActionRow(Icons.Rounded.Add, stringResource(R.string.browser_open_in_normal_tab)) {
+                            onOpenInNewTab(targetUrl, false, true)
+                        }
+                    } else {
+                        SheetActionRow(Icons.Rounded.Add, stringResource(R.string.browser_open_in_background_tab)) {
+                            onOpenInNewTab(targetUrl, false, false)
+                        }
+                        SheetActionRow(Icons.Rounded.VisibilityOff, stringResource(R.string.browser_new_incognito_tab)) {
+                            onOpenInNewTab(targetUrl, true, true)
+                        }
                     }
                     SheetActionRow(Icons.Rounded.ContentCopy, stringResource(R.string.browser_copy)) {
                         onCopyUrl(targetUrl)
@@ -218,7 +226,7 @@ internal fun LongPressSheet(
                 LongPressTargetType.Image -> {
                     val imgUrl = request.imageUrl.ifBlank { targetUrl }
                     SheetActionRow(Icons.Rounded.Image, stringResource(R.string.browser_open_image)) {
-                        onOpenInNewTab(imgUrl, request.isIncognito)
+                        onOpenInNewTab(imgUrl, request.isIncognito, true)
                     }
                     SheetActionRow(Icons.Rounded.Download, stringResource(R.string.browser_save_image)) {
                         onDownload(imgUrl, request.isIncognito)
@@ -232,15 +240,24 @@ internal fun LongPressSheet(
                 }
                 LongPressTargetType.ImageLink -> {
                     val imgUrl = request.imageUrl.ifBlank { targetUrl }
-                    SheetActionRow(Icons.Rounded.Add, stringResource(R.string.browser_new_tab)) {
-                        onOpenInNewTab(targetUrl, request.isIncognito)
-                    }
-                    SheetActionRow(Icons.Rounded.VisibilityOff, stringResource(R.string.browser_new_incognito_tab)) {
-                        onOpenInNewTab(targetUrl, true)
+                    if (request.isIncognito) {
+                        SheetActionRow(Icons.Rounded.VisibilityOff, stringResource(R.string.browser_open_in_incognito_bg_tab)) {
+                            onOpenInNewTab(targetUrl, true, false)
+                        }
+                        SheetActionRow(Icons.Rounded.Add, stringResource(R.string.browser_open_in_normal_tab)) {
+                            onOpenInNewTab(targetUrl, false, true)
+                        }
+                    } else {
+                        SheetActionRow(Icons.Rounded.Add, stringResource(R.string.browser_open_in_background_tab)) {
+                            onOpenInNewTab(targetUrl, false, false)
+                        }
+                        SheetActionRow(Icons.Rounded.VisibilityOff, stringResource(R.string.browser_new_incognito_tab)) {
+                            onOpenInNewTab(targetUrl, true, true)
+                        }
                     }
                     if (imgUrl != targetUrl) {
                         SheetActionRow(Icons.Rounded.Image, stringResource(R.string.browser_open_image)) {
-                            onOpenInNewTab(imgUrl, request.isIncognito)
+                            onOpenInNewTab(imgUrl, request.isIncognito, true)
                         }
                     }
                     SheetActionRow(Icons.Rounded.Download, stringResource(R.string.browser_save_image)) {
@@ -299,17 +316,19 @@ internal fun WebPermissionDialog(
         text = {
             Column {
                 Text(stringResource(R.string.browser_permission_message, permission.origin, label))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .padding(top = 8.dp)
-                        .clickable { rememberChoice = !rememberChoice },
-                ) {
-                    Checkbox(
-                        checked = rememberChoice,
-                        onCheckedChange = { rememberChoice = it },
-                    )
-                    Text(text = stringResource(R.string.browser_remember_choice))
+                if (!permission.isIncognito) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .padding(top = 8.dp)
+                            .clickable { rememberChoice = !rememberChoice },
+                    ) {
+                        Checkbox(
+                            checked = rememberChoice,
+                            onCheckedChange = { rememberChoice = it },
+                        )
+                        Text(text = stringResource(R.string.browser_remember_choice))
+                    }
                 }
             }
         },
@@ -366,7 +385,14 @@ internal fun NewDownloadDialog(
             ),
         )
     }
-    var threadCount by remember(request) { mutableIntStateOf(defaultThreads.coerceIn(1, 16)) }
+    val threadSliderState = remember(request, defaultThreads) {
+        SliderState(
+            value = defaultThreads.coerceIn(1, 16).toFloat(),
+            steps = 14,
+            trackRange = 1f..16f,
+        )
+    }
+    val threadCount = threadSliderState.value.roundToInt().coerceIn(1, 16)
     QiModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
@@ -397,10 +423,8 @@ internal fun NewDownloadDialog(
                 modifier = Modifier.padding(top = 12.dp),
             )
             Slider(
-                value = threadCount.toFloat(),
-                onValueChange = { threadCount = it.roundToInt().coerceIn(1, 16) },
-                valueRange = 1f..16f,
-                steps = 14,
+                state = threadSliderState,
+                onValueChange = { threadSliderState.value = it },
             )
             Row(
                 modifier = Modifier
@@ -434,15 +458,24 @@ internal fun SiteInfoSheet(
     securityState: SecurityState,
     sslErrorMessage: String?,
     blockedCount: Int,
+    blockedRequests: List<BlockedRequestInfo> = emptyList(),
     isSiteAdBlockEnabled: Boolean,
     isDesktopMode: Boolean,
     siteSetting: SiteSetting?,
+    currentProxyPolicy: ProxyDomainPolicy? = null,
+    showProxyRouting: Boolean = false,
     onToggleSiteAdBlock: () -> Unit,
+    onAllowBlockedHost: (String) -> Unit = {},
     onToggleDesktopMode: () -> Unit,
+    onUpdateProxyPolicy: (ProxyDomainPolicy?) -> Unit = {},
     onUpdatePermission: (resource: String, policy: PermissionPolicy) -> Unit,
     onOpenSiteSettings: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var showBlockedDetails by remember(url) { mutableStateOf(false) }
+    val distinctBlockedHosts = remember(blockedRequests) {
+        blockedRequests.map { it.host }.distinct().take(12)
+    }
     val securityLabel = when (securityState) {
         SecurityState.Secure -> stringResource(R.string.browser_secure)
         SecurityState.Insecure -> stringResource(R.string.browser_insecure)
@@ -461,14 +494,11 @@ internal fun SiteInfoSheet(
         SecurityState.Error -> MaterialTheme.colorScheme.error
         SecurityState.None -> MaterialTheme.colorScheme.onSurfaceVariant
     }
-    val infoSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    QiModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = infoSheetState,
-    ) {
+    QiModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .padding(horizontal = 24.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -543,7 +573,11 @@ internal fun SiteInfoSheet(
                         style = MaterialTheme.typography.bodyLarge,
                     )
                     Text(
-                        text = pluralStringResource(R.plurals.browser_blocked_count, blockedCount, blockedCount),
+                        text = if (isIncognito) {
+                            "${pluralStringResource(R.plurals.browser_blocked_count, blockedCount, blockedCount)} · ${stringResource(R.string.browser_site_adblock_incognito_note)}"
+                        } else {
+                            pluralStringResource(R.plurals.browser_blocked_count, blockedCount, blockedCount)
+                        },
                         style = MaterialTheme.typography.bodySmall.tabularNumbers(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -552,6 +586,63 @@ internal fun SiteInfoSheet(
                     checked = isSiteAdBlockEnabled,
                     onCheckedChange = { onToggleSiteAdBlock() },
                 )
+            }
+
+            if (distinctBlockedHosts.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 40.dp)
+                        .clip(QiShapes.Tile)
+                        .clickable { showBlockedDetails = !showBlockedDetails }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(
+                            R.string.browser_site_blocked_requests,
+                            blockedCount.coerceAtLeast(distinctBlockedHosts.size),
+                        ),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Icon(
+                        imageVector = if (showBlockedDetails) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                if (showBlockedDetails) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        distinctBlockedHosts.forEach { blockedHost ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 38.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = blockedHost,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(
+                                    onClick = {
+                                        onAllowBlockedHost(blockedHost)
+                                        onDismiss()
+                                    },
+                                ) {
+                                    Text(stringResource(R.string.browser_site_allow_host))
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             Row(
@@ -585,45 +676,81 @@ internal fun SiteInfoSheet(
                 )
             }
 
-            SitePermissionSegmentedRow(
-                label = stringResource(R.string.browser_perm_camera),
-                value = siteSetting?.cameraPermission ?: PermissionPolicy.Ask,
-                onChange = { onUpdatePermission(PermissionRequest.RESOURCE_VIDEO_CAPTURE, it) },
-            )
-            SitePermissionSegmentedRow(
-                label = stringResource(R.string.browser_perm_microphone),
-                value = siteSetting?.microphonePermission ?: PermissionPolicy.Ask,
-                onChange = { onUpdatePermission(PermissionRequest.RESOURCE_AUDIO_CAPTURE, it) },
-            )
+            if (!isIncognito && showProxyRouting) {
+                SiteProxyRoutingRow(
+                    value = currentProxyPolicy,
+                    onChange = onUpdateProxyPolicy,
+                )
+            }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .clip(QiShapes.Tile)
-                    .clickable {
-                        onDismiss()
-                        onOpenSiteSettings()
-                    }
-                    .padding(vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Settings,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
+            if (!isIncognito) {
+                SitePermissionSegmentedRow(
+                    label = stringResource(R.string.browser_perm_camera),
+                    value = siteSetting?.cameraPermission ?: PermissionPolicy.Ask,
+                    onChange = { onUpdatePermission(PermissionRequest.RESOURCE_VIDEO_CAPTURE, it) },
                 )
-                Spacer(modifier = Modifier.width(12.dp))
-                Text(
-                    text = stringResource(R.string.browser_open_site_settings),
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                    color = MaterialTheme.colorScheme.primary,
+                SitePermissionSegmentedRow(
+                    label = stringResource(R.string.browser_perm_microphone),
+                    value = siteSetting?.microphonePermission ?: PermissionPolicy.Ask,
+                    onChange = { onUpdatePermission(PermissionRequest.RESOURCE_AUDIO_CAPTURE, it) },
                 )
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(QiShapes.Tile)
+                        .clickable {
+                            onDismiss()
+                            onOpenSiteSettings()
+                        }
+                        .padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(
+                        text = stringResource(R.string.browser_open_site_settings),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
             Spacer(modifier = Modifier.height(6.dp))
         }
+    }
+}
+
+@Composable
+private fun SiteProxyRoutingRow(
+    value: ProxyDomainPolicy?,
+    onChange: (ProxyDomainPolicy?) -> Unit,
+) {
+    val options = listOf(null, ProxyDomainPolicy.Proxy, ProxyDomainPolicy.Direct)
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = stringResource(R.string.browser_site_proxy_rule),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        QiSegmentedButtonRow(
+            options = options,
+            selectedOption = value,
+            onSelect = onChange,
+            label = { policy ->
+                when (policy) {
+                    null -> stringResource(R.string.browser_site_proxy_follow)
+                    ProxyDomainPolicy.Proxy -> stringResource(R.string.browser_site_proxy_force)
+                    ProxyDomainPolicy.Direct -> stringResource(R.string.browser_site_proxy_direct)
+                }
+            },
+        )
     }
 }
 

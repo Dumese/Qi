@@ -1,22 +1,6 @@
 package com.dumese.qi.feature.browser
 
-import android.Manifest
 import android.app.Activity
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.content.Intent
-import android.content.pm.ActivityInfo
-import android.content.pm.PackageManager
-import android.net.Uri
-import android.os.Build
-import android.print.PrintAttributes
-import android.print.PrintManager
-import android.webkit.ValueCallback
-import android.webkit.WebChromeClient
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -43,746 +27,47 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.dumese.qi.core.designsystem.theme.isQiDarkAppearance
 import com.dumese.qi.core.designsystem.theme.qiBrowserBarDefault
-import com.dumese.qi.core.ui.motion.LocalTabSwitcherTransition
-import com.dumese.qi.core.ui.motion.TabTransitionSpec
-import com.dumese.qi.core.ui.motion.captureViewportSnapshotAsync
-import com.dumese.qi.core.ui.motion.estimateTabCardRect
+import com.dumese.qi.core.ui.component.QiSnackbarHost
 import kotlin.math.abs
-import androidx.core.content.ContextCompat
-import androidx.core.content.pm.ShortcutInfoCompat
-import androidx.core.content.pm.ShortcutManagerCompat
-import androidx.core.graphics.drawable.IconCompat
 import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dumese.qi.core.browser.BackHistoryItem
-import com.dumese.qi.core.browser.BrowserRequest
-import com.dumese.qi.core.common.url.UrlResolver
-import com.dumese.qi.core.designsystem.theme.QiTheme
 import com.dumese.qi.core.model.PermissionPolicy
+import com.dumese.qi.core.model.ProxyDomainPolicy
+import com.dumese.qi.core.model.ProxyRuntimeState
 import com.dumese.qi.core.model.SearchEngine
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
-private data class RuntimePermissionRequest(
-    val permissions: Array<String>,
-    val onResult: (Boolean) -> Unit,
-)
-
-@Composable
-internal fun BrowserRoute(
-    isSystemBarsActive: Boolean = true,
-    onOpenTabs: () -> Unit,
-    onOpenBookmarks: () -> Unit,
-    onOpenHistory: () -> Unit,
-    onOpenDownloads: () -> Unit,
-    onOpenSniffer: () -> Unit,
-    onOpenProxy: () -> Unit,
-    onOpenLocation: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onOpenSiteSettings: () -> Unit,
-    viewModel: BrowserViewModel = hiltViewModel(),
-) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val context = LocalContext.current
-    val activity = context as? Activity
-    val window = activity?.window
-    val rootView = LocalView.current
-    val density = LocalDensity.current
-    val tabTransition = LocalTabSwitcherTransition.current
-    val statusBarTopPx = WindowInsets.statusBars.getTop(density).toFloat()
-    val navBarBottomPx = WindowInsets.navigationBars.getBottom(density).toFloat()
-    val localView = LocalView.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val snackbarHostState = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
-
-    // Attach Activity context to retained WebView wrapper and forward pause/resume
-    DisposableEffect(activity, lifecycleOwner) {
-        if (activity != null) {
-            viewModel.attachToActivity(activity)
-        }
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_RESUME -> viewModel.onActivityResume()
-                Lifecycle.Event.ON_PAUSE -> viewModel.onActivityPause()
-                else -> Unit
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-            if (activity != null) {
-                viewModel.detachFromActivity(activity)
-            }
-        }
-    }
-
-    // Handle fullscreen video system bars & orientation
-    val isFullscreen = uiState.customView != null
-    DisposableEffect(isFullscreen, window, activity) {
-        if (window != null && isFullscreen) {
-            val controller = WindowCompat.getInsetsController(window, localView)
-            controller.systemBarsBehavior =
-                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            controller.hide(WindowInsetsCompat.Type.systemBars())
-            val prevOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            onDispose {
-                controller.show(WindowInsetsCompat.Type.systemBars())
-                activity?.requestedOrientation = prevOrientation
-            }
-        } else {
-            onDispose {}
-        }
-    }
-
-    // Pending UI requests from WebView
-    val pendingExternalApps = remember { mutableStateListOf<BrowserRequest.ExternalApp>() }
-    val pendingLongPresses = remember { mutableStateListOf<BrowserRequest.LongPress>() }
-    val pendingWebPermissions = remember { mutableStateListOf<BrowserRequest.WebPermission>() }
-    val pendingGeolocations = remember { mutableStateListOf<BrowserRequest.Geolocation>() }
-    val pendingDownloads = remember { mutableStateListOf<BrowserRequest.Download>() }
-    var activeFileCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
-    val pendingRuntimePermissions = remember { mutableStateListOf<RuntimePermissionRequest>() }
-    var currentRuntimePermissionRequest by remember { mutableStateOf<RuntimePermissionRequest?>(null) }
-    var runtimePermissionInFlight by remember { mutableStateOf(false) }
-
-    val fileChooserLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult(),
-    ) { result ->
-        val callback = activeFileCallback
-        activeFileCallback = null
-        val uris = WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
-        callback?.onReceiveValue(uris)
-    }
-
-    val runtimePermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions(),
-    ) { grants ->
-        val request = currentRuntimePermissionRequest
-        currentRuntimePermissionRequest = null
-        runtimePermissionInFlight = false
-        val allGranted = grants.values.isNotEmpty() && grants.values.all { it }
-        request?.onResult?.invoke(allGranted)
-    }
-
-    LaunchedEffect(pendingRuntimePermissions.size, runtimePermissionInFlight) {
-        if (!runtimePermissionInFlight && pendingRuntimePermissions.isNotEmpty()) {
-            val request = pendingRuntimePermissions.removeAt(0)
-            currentRuntimePermissionRequest = request
-            runtimePermissionInFlight = true
-            try {
-                runtimePermissionLauncher.launch(request.permissions)
-            } catch (_: Exception) {
-                currentRuntimePermissionRequest = null
-                runtimePermissionInFlight = false
-                request.onResult(false)
-            }
-        }
-    }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            val runtimeRequest = currentRuntimePermissionRequest
-            currentRuntimePermissionRequest = null
-            runtimePermissionInFlight = false
-            pendingRuntimePermissions.forEach { queued ->
-                runCatching { queued.onResult(false) }
-            }
-            pendingRuntimePermissions.clear()
-            runtimeRequest?.onResult?.let { runCatching { it(false) } }
-            pendingExternalApps.clear()
-            pendingLongPresses.clear()
-            pendingWebPermissions.forEach { runCatching { it.request.deny() } }
-            pendingWebPermissions.clear()
-            pendingGeolocations.forEach {
-                runCatching { it.callback.invoke(it.origin, false, false) }
-            }
-            pendingGeolocations.clear()
-            pendingDownloads.clear()
-            activeFileCallback?.onReceiveValue(null)
-            activeFileCallback = null
-        }
-    }
-
-    val downloadStartedMessage = stringResource(R.string.browser_download_started)
-    val downloadViewAction = stringResource(R.string.browser_download_view)
-    val exitCleanupFailedFmt = stringResource(R.string.browser_exit_cleanup_failed)
-
-    val notificationPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission(),
-    ) { _ ->
-        // Download proceeds even if notification permission is denied
-    }
-
-    LaunchedEffect(viewModel) {
-        viewModel.requests.collect { req ->
-            when (req) {
-                is BrowserRequest.ExternalApp -> pendingExternalApps.add(req)
-                is BrowserRequest.LongPress -> pendingLongPresses.add(req)
-                is BrowserRequest.WebPermission -> pendingWebPermissions.add(req)
-                is BrowserRequest.Geolocation -> pendingGeolocations.add(req)
-                is BrowserRequest.FileChooser -> {
-                    activeFileCallback?.onReceiveValue(null)
-                    activeFileCallback = req.filePathCallback
-                    try {
-                        fileChooserLauncher.launch(req.fileChooserParams.createIntent())
-                    } catch (_: Exception) {
-                        activeFileCallback?.onReceiveValue(null)
-                        activeFileCallback = null
-                    }
-                }
-                is BrowserRequest.Download -> {
-                    pendingDownloads.add(req)
-                }
-                is BrowserRequest.Message -> {
-                    scope.launch {
-                        snackbarHostState.showSnackbar(req.text)
-                    }
-                }
-            }
-        }
-    }
-
-    // Clipboard URL suggestion refreshed when entering edit mode
-    var clipboardUrl by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(uiState.isAddressBarEditing) {
-        if (uiState.isAddressBarEditing) {
-            // 配合略快的输入框滑升曲线（220ms），避免剪贴板 toast 卡住首帧又缩短等待感
-            kotlinx.coroutines.delay(210L)
-            val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-            val clipText = manager?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
-            clipboardUrl = if (!clipText.isNullOrBlank() &&
-                UrlResolver.isHttpOrHttpsUrl(clipText) &&
-                clipText != uiState.tab.url
-            ) {
-                clipText
-            } else {
-                null
-            }
-        }
-    }
-
-    val newTabLabel = stringResource(R.string.browser_new_tab)
-    val incognitoNewTabLabel = stringResource(R.string.browser_new_incognito_tab)
-    val copiedMessage = stringResource(R.string.browser_copied)
-    val bookmarkAddedMessage = stringResource(R.string.browser_bookmark_added)
-    val bookmarkRemovedMessage = stringResource(R.string.browser_bookmark_removed)
-    val returnedHomeMessage = stringResource(R.string.browser_returned_home)
-    val undoLabel = stringResource(R.string.browser_undo)
-    val shortcutAddedMessage = stringResource(R.string.browser_shortcut_added)
-    val shortcutUnsupportedMessage = stringResource(R.string.browser_shortcut_unsupported)
-    val printUnavailableMessage = stringResource(R.string.browser_print_unavailable)
-
-    fun copyUrl(url: String) {
-        if (url.isBlank()) return
-        val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        manager?.setPrimaryClip(ClipData.newPlainText("URL", url))
-        scope.launch {
-            snackbarHostState.showSnackbar(copiedMessage)
-        }
-    }
-
-    fun shareUrl(url: String, title: String) {
-        if (url.isBlank()) return
-        val shareIntent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, url)
-            if (title.isNotBlank()) putExtra(Intent.EXTRA_SUBJECT, title)
-        }
-        context.startActivity(Intent.createChooser(shareIntent, null))
-    }
-
-    fun addToHomeScreen(url: String, title: String) {
-        if (!UrlResolver.isHttpOrHttpsUrl(url)) return
-        if (!ShortcutManagerCompat.isRequestPinShortcutSupported(context)) {
-            scope.launch { snackbarHostState.showSnackbar(shortcutUnsupportedMessage) }
-            return
-        }
-        val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
-            action = Intent.ACTION_VIEW
-            data = Uri.parse(url)
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        } ?: return
-        val host = UrlResolver.extractHost(url)
-        val label = title.ifBlank { host }.take(40)
-        val favicon = viewModel.loadShortcutFavicon(url)
-        val icon = if (favicon != null) {
-            IconCompat.createWithBitmap(favicon)
-        } else {
-            IconCompat.createWithResource(context, context.applicationInfo.icon)
-        }
-        val shortcut = ShortcutInfoCompat.Builder(context, "qi_site_${url.hashCode()}")
-            .setShortLabel(label)
-            .setLongLabel(label)
-            .setIcon(icon)
-            .setIntent(launchIntent)
-            .build()
-        val requested = ShortcutManagerCompat.requestPinShortcut(context, shortcut, null)
-        scope.launch {
-            snackbarHostState.showSnackbar(
-                if (requested) shortcutAddedMessage else shortcutUnsupportedMessage,
-            )
-        }
-    }
-
-    fun printCurrentPage(activeWebView: android.webkit.WebView?, title: String) {
-        val printManager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager
-        if (activeWebView == null || printManager == null) {
-            scope.launch { snackbarHostState.showSnackbar(printUnavailableMessage) }
-            return
-        }
-        val jobName = title.ifBlank { UrlResolver.extractHost(activeWebView.url.orEmpty()) }
-            .ifBlank { "Qi" }
-        val adapter = activeWebView.createPrintDocumentAdapter(jobName)
-        printManager.print(jobName, adapter, PrintAttributes.Builder().build())
-    }
-
-    // System back priority: fullscreen video -> more menu -> find in page -> address bar edit -> WebView back
-    BackHandler(
-        enabled = isFullscreen ||
-            uiState.isMenuVisible ||
-            uiState.findState.isActive ||
-            uiState.isAddressBarEditing ||
-            !uiState.tab.isNewTab,
-    ) {
-        when {
-            isFullscreen -> viewModel.hideCustomView()
-            uiState.isMenuVisible -> viewModel.closeMenu()
-            uiState.findState.isActive -> viewModel.closeFindInPage()
-            uiState.isAddressBarEditing -> viewModel.closeAddressBar()
-            else -> viewModel.goBack()
-        }
-    }
-
-    val webView = remember(uiState.tab.id, uiState.tab.isNewTab, uiState.tab.isCrashed) {
-        if (!uiState.tab.isNewTab && !uiState.tab.isCrashed) {
-            viewModel.getOrCreateWebView()
-        } else {
-            null
-        }
-    }
-
-    // 浏览器页的系统栏图标明暗由 BrowserScreen 根据工具栏背景与编辑态统一接管
-    QiTheme(incognito = uiState.tab.isIncognito, syncSystemBars = false) {
-        BrowserScreen(
-            uiState = uiState,
-            webView = webView,
-            clipboardUrl = clipboardUrl,
-            snackbarHostState = snackbarHostState,
-            isSystemBarsActive = isSystemBarsActive,
-            onOpenAddressBar = viewModel::openAddressBar,
-            onCloseAddressBar = viewModel::closeAddressBar,
-            onQueryChanged = viewModel::updateSuggestions,
-            onDeleteHistorySuggestion = viewModel::deleteHistorySuggestion,
-            onSelectSearchEngine = viewModel::selectSearchEngine,
-            onSubmitInput = viewModel::submitInput,
-            onCopyUrl = { copyUrl(uiState.tab.url) },
-            onShareUrl = { shareUrl(uiState.tab.url, uiState.tab.title) },
-            onShortcutClick = viewModel::openUrl,
-            onShortcutNewTab = { url -> viewModel.openUrlInNewTab(url, isIncognito = false) },
-            onRemoveShortcut = viewModel::hideTopSite,
-            onAddToHomeScreen = { addToHomeScreen(uiState.tab.url, uiState.tab.title) },
-            onPrintPage = { printCurrentPage(webView, uiState.tab.title) },
-            onHomeClick = {
-                val hadPage = viewModel.goHome()
-                if (hadPage) {
-                    scope.launch {
-                        val res = snackbarHostState.showSnackbar(
-                            message = returnedHomeMessage,
-                            actionLabel = undoLabel,
-                            duration = androidx.compose.material3.SnackbarDuration.Short,
-                        )
-                        if (res == SnackbarResult.ActionPerformed) {
-                            viewModel.undoGoHome()
-                        }
-                    }
-                }
-            },
-            onBackClick = { viewModel.goBack() },
-            onGetBackHistory = viewModel::getBackHistory,
-            onNavigateHistory = viewModel::navigateHistoryBySteps,
-            onReloadOrStopClick = {
-                if (uiState.tab.isLoading) viewModel.stopLoading() else viewModel.reload()
-            },
-            onRefreshPage = { viewModel.reload() },
-            onForwardClick = { viewModel.goForward() },
-            onSwitchTabByOffset = viewModel::switchTabByOffset,
-            onOpenFindInPage = viewModel::openFindInPage,
-            onFindQueryChange = viewModel::findInPage,
-            onFindPrev = { viewModel.findNext(forward = false) },
-            onFindNext = { viewModel.findNext(forward = true) },
-            onCloseFindInPage = viewModel::closeFindInPage,
-            onUpdateSitePermission = viewModel::updateCurrentSitePermission,
-            onOpenSiteSettings = onOpenSiteSettings,
-            onToggleBookmark = {
-                viewModel.toggleCurrentBookmark { added ->
-                    scope.launch {
-                        snackbarHostState.showSnackbar(
-                            if (added) bookmarkAddedMessage else bookmarkRemovedMessage,
-                        )
-                    }
-                }
-            },
-            onNewTabClick = { viewModel.newTab(isIncognito = false) },
-            onNewIncognitoTabClick = { viewModel.newTab(isIncognito = true) },
-            onCloseTabClick = viewModel::closeCurrentTab,
-            onReloadFromCrash = viewModel::recoverFromCrash,
-            onTabsClick = {
-                viewModel.captureActiveThumbnail()
-                val controller = tabTransition
-                if (controller != null && rootView.width > 0 && rootView.height > 0) {
-                    val toolbarPx = with(density) { 56.dp.toPx() }
-                    val topCropPx = if (uiState.bottomToolbar) {
-                        statusBarTopPx.toInt().coerceIn(0, rootView.height)
-                    } else {
-                        (statusBarTopPx + toolbarPx).toInt().coerceIn(0, rootView.height)
-                    }
-                    val fullRect = if (uiState.bottomToolbar) {
-                        Rect(
-                            left = 0f,
-                            top = statusBarTopPx,
-                            right = rootView.width.toFloat(),
-                            bottom = (rootView.height - navBarBottomPx - toolbarPx).coerceAtLeast(statusBarTopPx + 1f),
-                        )
-                    } else {
-                        Rect(
-                            left = 0f,
-                            top = statusBarTopPx + toolbarPx,
-                            right = rootView.width.toFloat(),
-                            bottom = rootView.height.toFloat(),
-                        )
-                    }
-                    val cardRect = controller.cardRects[uiState.tab.id] ?: estimateTabCardRect(
-                        indexInSection = viewModel.activeTabIndexInSection(),
-                        screenWidthPx = rootView.width.toFloat(),
-                        statusBarHeightPx = statusBarTopPx,
-                        density = density,
-                    )
-                    val tabId = uiState.tab.id
-                    val tabUrl = uiState.tab.url
-                    val cachedSnapshot = if (uiState.tab.isNewTab) {
-                        controller.previewSnapshots[tabId]
-                    } else {
-                        viewModel.loadActiveThumbnail() ?: controller.previewSnapshots[tabId]
-                    }
-                    val specTitle = when {
-                        uiState.tab.title.isNotBlank() -> uiState.tab.title
-                        uiState.tab.url.isNotBlank() -> UrlResolver.extractHost(uiState.tab.url)
-                        uiState.tab.isIncognito -> incognitoNewTabLabel
-                        else -> newTabLabel
-                    }
-                    if (cachedSnapshot != null) {
-                        controller.startShrink(
-                            TabTransitionSpec(
-                                tabId = tabId,
-                                isShrinking = true,
-                                isIncognito = uiState.tab.isIncognito,
-                                isNewTab = uiState.tab.isNewTab,
-                                displayedTabCount = uiState.displayedTabCount,
-                                title = specTitle,
-                                url = tabUrl,
-                                bitmap = cachedSnapshot,
-                                fullRect = fullRect,
-                                cardRect = cardRect,
-                            ),
-                        )
-                        onOpenTabs()
-                        // 后台异步通过 PixelCopy 刷新最新视口快照，不阻塞首帧
-                        captureViewportSnapshotAsync(window, rootView, topCropPx) { fresh ->
-                            controller.updateSnapshot(tabId, fresh)
-                        }
-                    } else {
-                        val isIncognito = uiState.tab.isIncognito
-                        val isNewTab = uiState.tab.isNewTab
-                        val count = uiState.displayedTabCount
-                        captureViewportSnapshotAsync(window, rootView, topCropPx) { fresh ->
-                            controller.savePreviewSnapshot(tabId, fresh)
-                            controller.startShrink(
-                                TabTransitionSpec(
-                                    tabId = tabId,
-                                    isShrinking = true,
-                                    isIncognito = isIncognito,
-                                    isNewTab = isNewTab,
-                                    displayedTabCount = count,
-                                    title = specTitle,
-                                    url = tabUrl,
-                                    bitmap = fresh,
-                                    fullRect = fullRect,
-                                    cardRect = cardRect,
-                                ),
-                            )
-                            onOpenTabs()
-                        }
-                    }
-                    return@BrowserScreen
-                }
-                onOpenTabs()
-            },
-            onOpenMenu = viewModel::openMenu,
-            onCloseMenu = viewModel::closeMenu,
-            onOpenBookmarks = {
-                viewModel.closeMenu()
-                scope.launch {
-                    kotlinx.coroutines.delay(185L)
-                    onOpenBookmarks()
-                }
-            },
-            onOpenHistory = {
-                viewModel.closeMenu()
-                scope.launch {
-                    kotlinx.coroutines.delay(185L)
-                    onOpenHistory()
-                }
-            },
-            onOpenDownloads = {
-                viewModel.closeMenu()
-                scope.launch {
-                    kotlinx.coroutines.delay(185L)
-                    onOpenDownloads()
-                }
-            },
-            onOpenSniffer = onOpenSniffer,
-            onToggleDesktopMode = viewModel::toggleDesktopMode,
-            onToggleSiteAdBlock = viewModel::toggleAdBlockForCurrentSite,
-            onCycleWebDarkMode = viewModel::cycleWebDarkMode,
-            onToggleProxy = {
-                viewModel.toggleProxyFromMenu {
-                    viewModel.closeMenu()
-                    scope.launch {
-                        kotlinx.coroutines.delay(185L)
-                        onOpenProxy()
-                    }
-                }
-            },
-            onOpenProxy = {
-                viewModel.closeMenu()
-                scope.launch {
-                    kotlinx.coroutines.delay(185L)
-                    onOpenProxy()
-                }
-            },
-            onOpenLocation = {
-                viewModel.closeMenu()
-                scope.launch {
-                    kotlinx.coroutines.delay(185L)
-                    onOpenLocation()
-                }
-            },
-            onOpenSettings = {
-                viewModel.closeMenu()
-                scope.launch {
-                    kotlinx.coroutines.delay(185L)
-                    onOpenSettings()
-                }
-            },
-            onExitApp = {
-                viewModel.closeMenu()
-                viewModel.exitApp(
-                    onFinish = { activity?.finishAffinity() },
-                    onError = { error ->
-                        scope.launch {
-                            snackbarHostState.showSnackbar(
-                                exitCleanupFailedFmt.format(
-                                    error.message ?: error.javaClass.simpleName,
-                                ),
-                            )
-                        }
-                    },
-                )
-            },
-        )
-
-        pendingExternalApps.firstOrNull()?.let { ext ->
-            ExternalAppDialog(
-                request = ext,
-                onAllow = { alwaysAllow ->
-                    if (alwaysAllow && ext.allowRemember && ext.host.isNotBlank()) {
-                        viewModel.allowExternalAppForHost(ext.host)
-                    }
-                    pendingExternalApps.removeFirstOrNull()
-                    try {
-                        context.startActivity(ext.intent)
-                    } catch (_: Exception) {
-                        // Ignore if app vanished
-                    }
-                },
-                onDismiss = { pendingExternalApps.removeFirstOrNull() },
-            )
-        }
-
-        pendingLongPresses.firstOrNull()?.let { lp ->
-            LongPressSheet(
-                request = lp,
-                onLoadImagePreview = viewModel::loadImagePreview,
-                onOpenInNewTab = { url, isIncognito ->
-                    pendingLongPresses.removeFirstOrNull()
-                    viewModel.openUrlInNewTab(url, isIncognito = isIncognito)
-                },
-                onCopyUrl = { url ->
-                    pendingLongPresses.removeFirstOrNull()
-                    copyUrl(url)
-                },
-                onShareUrl = { url ->
-                    pendingLongPresses.removeFirstOrNull()
-                    shareUrl(url, "")
-                },
-                onDownload = { url, isIncognito ->
-                    pendingLongPresses.removeFirstOrNull()
-                    viewModel.enqueueSimpleDownload(url, isIncognito) {
-                        scope.launch { snackbarHostState.showSnackbar(downloadStartedMessage) }
-                    }
-                },
-                onDismiss = { pendingLongPresses.removeFirstOrNull() },
-            )
-        }
-
-        pendingWebPermissions.firstOrNull()?.let { perm ->
-            WebPermissionDialog(
-                permission = perm,
-                onAllow = { androidPermissions, rememberChoice ->
-                    pendingWebPermissions.removeFirstOrNull()
-                    if (rememberChoice) {
-                        viewModel.updatePermissionPolicy(
-                            origin = perm.origin,
-                            resources = perm.resources,
-                            policy = PermissionPolicy.Allow,
-                        )
-                    }
-                    val missing = androidPermissions.filter {
-                        ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
-                    }
-                    if (missing.isEmpty()) {
-                        perm.request.grant(perm.resources.toTypedArray())
-                    } else {
-                        pendingRuntimePermissions.add(
-                            RuntimePermissionRequest(missing.toTypedArray()) { granted ->
-                                if (granted) perm.request.grant(perm.resources.toTypedArray())
-                                else perm.request.deny()
-                            },
-                        )
-                    }
-                },
-                onDeny = { rememberChoice ->
-                    if (rememberChoice) {
-                        viewModel.updatePermissionPolicy(
-                            origin = perm.origin,
-                            resources = perm.resources,
-                            policy = PermissionPolicy.Deny,
-                        )
-                    }
-                    perm.request.deny()
-                    pendingWebPermissions.removeFirstOrNull()
-                },
-            )
-        }
-
-        pendingGeolocations.firstOrNull()?.let { geo ->
-            GeolocationDialog(
-                request = geo,
-                onAllow = {
-                    pendingGeolocations.removeFirstOrNull()
-                    val fineGranted = ContextCompat.checkSelfPermission(
-                        context,
-                        Manifest.permission.ACCESS_FINE_LOCATION,
-                    ) == PackageManager.PERMISSION_GRANTED
-                    val coarseGranted = ContextCompat.checkSelfPermission(
-                        context,
-                        Manifest.permission.ACCESS_COARSE_LOCATION,
-                    ) == PackageManager.PERMISSION_GRANTED
-                    if (fineGranted || coarseGranted) {
-                        geo.callback.invoke(geo.origin, true, false)
-                    } else {
-                        pendingRuntimePermissions.add(
-                            RuntimePermissionRequest(
-                                arrayOf(
-                                    Manifest.permission.ACCESS_FINE_LOCATION,
-                                    Manifest.permission.ACCESS_COARSE_LOCATION,
-                                ),
-                            ) { granted ->
-                                geo.callback.invoke(geo.origin, granted, false)
-                            },
-                        )
-                    }
-                },
-                onDeny = {
-                    geo.callback.invoke(geo.origin, false, false)
-                    pendingGeolocations.removeFirstOrNull()
-                },
-            )
-        }
-
-        pendingDownloads.firstOrNull()?.let { dl ->
-            NewDownloadDialog(
-                request = dl,
-                defaultThreads = uiState.downloadThreads,
-                onStart = { name, threads ->
-                    pendingDownloads.removeFirstOrNull()
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                        ContextCompat.checkSelfPermission(
-                            context,
-                            Manifest.permission.POST_NOTIFICATIONS,
-                        ) != PackageManager.PERMISSION_GRANTED
-                    ) {
-                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    }
-                    viewModel.startDownload(dl, name, threads) {
-                        scope.launch {
-                            val res = snackbarHostState.showSnackbar(
-                                message = downloadStartedMessage,
-                                actionLabel = downloadViewAction,
-                            )
-                            if (res == SnackbarResult.ActionPerformed) {
-                                onOpenDownloads()
-                            }
-                        }
-                    }
-                },
-                onDismiss = { pendingDownloads.removeFirstOrNull() },
-            )
-        }
-    }
-}
 
 @Composable
 internal fun BrowserScreen(
@@ -796,12 +81,20 @@ internal fun BrowserScreen(
     onQueryChanged: (String) -> Unit,
     onDeleteHistorySuggestion: (id: Long, currentQuery: String) -> Unit,
     onSelectSearchEngine: (SearchEngine) -> Unit,
+    onSelectOpenTab: (String) -> Unit = {},
     onSubmitInput: (String) -> Unit,
     onCopyUrl: () -> Unit,
     onShareUrl: () -> Unit,
     onShortcutClick: (String) -> Unit = {},
     onShortcutNewTab: (String) -> Unit = {},
+    onPinShortcut: (title: String, url: String) -> Unit = { _, _ -> },
+    onUnpinShortcut: (String) -> Unit = {},
+    onAddShortcutClick: () -> Unit = {},
     onRemoveShortcut: (String) -> Unit = {},
+    onToggleIncognitoCookies: (Boolean) -> Unit = {},
+    onProceedUnsafeSsl: () -> Unit = {},
+    onAllowBlockedHost: (String) -> Unit = {},
+    onUpdateSiteProxyPolicy: (ProxyDomainPolicy?) -> Unit = {},
     onAddToHomeScreen: () -> Unit = {},
     onPrintPage: () -> Unit = {},
     onHomeClick: () -> Unit = {},
@@ -812,6 +105,7 @@ internal fun BrowserScreen(
     onRefreshPage: () -> Unit,
     onForwardClick: () -> Unit,
     onSwitchTabByOffset: (Int) -> Boolean,
+    onSwitchToOtherSection: () -> Unit = {},
     onOpenFindInPage: () -> Unit,
     onFindQueryChange: (String) -> Unit,
     onFindPrev: () -> Unit,
@@ -823,6 +117,7 @@ internal fun BrowserScreen(
     onNewTabClick: () -> Unit,
     onNewIncognitoTabClick: () -> Unit,
     onCloseTabClick: () -> Unit,
+    onCloseAllIncognitoClick: () -> Unit = {},
     onReloadFromCrash: () -> Unit,
     onTabsClick: () -> Unit,
     onOpenMenu: () -> Unit,
@@ -864,12 +159,16 @@ internal fun BrowserScreen(
         else if (isToolbarSettledHidden) settledShownInset = false
     }
 
+    val motionScheme = MaterialTheme.motionScheme
+    val haptics = LocalHapticFeedback.current
+    val uiScope = rememberCoroutineScope()
+
     LaunchedEffect(forceShowToolbar, uiState.tab.id) {
         if (forceShowToolbar && toolbarOffsetPx != 0f) {
             toolbarSnapAnim.snapTo(toolbarOffsetPx)
             toolbarSnapAnim.animateTo(
                 targetValue = 0f,
-                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                animationSpec = motionScheme.fastSpatialSpec(),
             ) {
                 toolbarOffsetPx = value
             }
@@ -885,7 +184,7 @@ internal fun BrowserScreen(
             toolbarSnapAnim.snapTo(cur)
             toolbarSnapAnim.animateTo(
                 targetValue = target,
-                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                animationSpec = motionScheme.fastSpatialSpec(),
             ) {
                 toolbarOffsetPx = value
             }
@@ -898,8 +197,9 @@ internal fun BrowserScreen(
         uiState.tab.loadErrorUrl == null
     val darkAppearance = isQiDarkAppearance()
     val pageThemeColor = uiState.tab.themeColorArgb?.let(::Color)
-    // 深色与无痕外观下忽略浅色网页主题色，避免出现白底强光条与前景反色
-    val allowPageThemeColor = pageThemeColor != null &&
+    // 无痕模式始终锁定固定炭灰工具栏，普通深色模式忽略浅色网页主题色
+    val allowPageThemeColor = !uiState.tab.isIncognito &&
+        pageThemeColor != null &&
         (!darkAppearance || pageThemeColor.luminance() <= 0.5f)
     val targetBarColor = when {
         !isWebContentVisible -> MaterialTheme.qiBrowserBarDefault
@@ -935,7 +235,7 @@ internal fun BrowserScreen(
 
     val density = LocalDensity.current
     val pullTriggerPx = with(density) { 80.dp.toPx() }
-    var pullDistancePx by remember { mutableFloatStateOf(0f) }
+    val pullDistanceAnim = remember { Animatable(0f) }
 
     val snackbarBottomPad = when {
         uiState.isAddressBarEditing -> 12.dp
@@ -946,7 +246,7 @@ internal fun BrowserScreen(
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = {
-            SnackbarHost(
+            QiSnackbarHost(
                 hostState = snackbarHostState,
                 modifier = Modifier
                     .navigationBarsPadding()
@@ -968,8 +268,14 @@ internal fun BrowserScreen(
                             isIncognito = uiState.tab.isIncognito,
                             onSearchClick = onOpenAddressBar,
                             topSites = uiState.topSites,
+                            incognitoBlockThirdPartyCookies = uiState.incognitoBlockThirdPartyCookies,
+                            incognitoSecureFlag = uiState.incognitoSecureFlag,
+                            onToggleIncognitoCookies = onToggleIncognitoCookies,
                             onShortcutClick = onShortcutClick,
                             onShortcutNewTab = onShortcutNewTab,
+                            onPinShortcut = onPinShortcut,
+                            onUnpinShortcut = onUnpinShortcut,
+                            onAddShortcutClick = onAddShortcutClick,
                             onRemoveShortcut = onRemoveShortcut,
                             onSearchBoxPositioned = { ntpSearchBoxTopPx = it },
                         )
@@ -985,14 +291,18 @@ internal fun BrowserScreen(
                             url = uiState.tab.sslErrorUrl.orEmpty(),
                             reason = uiState.tab.sslErrorMessage.orEmpty(),
                             onGoBack = onBackClick,
+                            onProceedUnsafe = onProceedUnsafeSsl,
                         )
                     }
                     uiState.tab.loadErrorUrl != null -> {
                         LoadErrorPage(
                             url = uiState.tab.loadErrorUrl.orEmpty(),
                             reason = uiState.tab.loadErrorMessage.orEmpty(),
+                            showCheckProxy = uiState.proxyStatus.runtimeState == ProxyRuntimeState.Running ||
+                                uiState.proxyStatus.runtimeState == ProxyRuntimeState.Error,
                             onReload = onRefreshPage,
                             onGoBack = onBackClick,
+                            onOpenProxy = onOpenProxy,
                         )
                     }
                     webView != null -> {
@@ -1007,36 +317,54 @@ internal fun BrowserScreen(
                                     var tracking = false
                                     var startY = 0f
                                     var startX = 0f
+                                    var crossedThreshold = false
                                     awaitPointerEventScope {
                                         while (true) {
                                             val event = awaitPointerEvent(PointerEventPass.Initial)
                                             val change = event.changes.firstOrNull() ?: continue
                                             if (event.changes.size > 1) {
                                                 tracking = false
-                                                pullDistancePx = 0f
+                                                crossedThreshold = false
+                                                uiScope.launch {
+                                                    pullDistanceAnim.animateTo(0f, motionScheme.fastSpatialSpec())
+                                                }
                                                 continue
                                             }
                                             if (change.pressed && !tracking) {
                                                 if (webView.scrollY == 0 && !uiState.isMenuVisible && !uiState.isAddressBarEditing) {
                                                     tracking = true
+                                                    crossedThreshold = false
                                                     startY = change.position.y
                                                     startX = change.position.x
                                                 }
                                             } else if (change.pressed && tracking) {
                                                 val dy = change.position.y - startY
                                                 val dx = change.position.x - startX
-                                                if (webView.scrollY > 0 || dy < -12f || abs(dx) > abs(dy) * 1.15f && pullDistancePx == 0f) {
+                                                if (webView.scrollY > 0 || dy < -12f || abs(dx) > abs(dy) * 1.15f && pullDistanceAnim.value == 0f) {
                                                     tracking = false
-                                                    pullDistancePx = 0f
+                                                    crossedThreshold = false
+                                                    uiScope.launch {
+                                                        pullDistanceAnim.animateTo(0f, motionScheme.fastSpatialSpec())
+                                                    }
                                                 } else if (dy > 24f) {
-                                                    pullDistancePx = ((dy - 24f) * 0.55f).coerceIn(0f, pullTriggerPx * 1.4f)
+                                                    val nextDist = ((dy - 24f) * 0.55f).coerceIn(0f, pullTriggerPx * 1.4f)
+                                                    if (!crossedThreshold && nextDist >= pullTriggerPx) {
+                                                        crossedThreshold = true
+                                                        haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                                                    } else if (crossedThreshold && nextDist < pullTriggerPx * 0.85f) {
+                                                        crossedThreshold = false
+                                                    }
+                                                    uiScope.launch { pullDistanceAnim.snapTo(nextDist) }
                                                 }
                                             } else if (!change.pressed && tracking) {
-                                                if (pullDistancePx >= pullTriggerPx) {
+                                                if (pullDistanceAnim.value >= pullTriggerPx) {
                                                     onRefreshPage()
                                                 }
                                                 tracking = false
-                                                pullDistancePx = 0f
+                                                crossedThreshold = false
+                                                uiScope.launch {
+                                                    pullDistanceAnim.animateTo(0f, motionScheme.fastSpatialSpec())
+                                                }
                                             }
                                         }
                                     }
@@ -1078,13 +406,15 @@ internal fun BrowserScreen(
                                     },
                             )
 
-                            if (pullDistancePx > 4f) {
+                            val currentPullDistance = pullDistanceAnim.value
+                            if (currentPullDistance > 4f) {
                                 val effectiveTop = if (reserveTop && toolbarHeightPx > 0f) {
                                     toolbarHeightPx
                                 } else {
                                     0f
                                 }
-                                val progress = (pullDistancePx / pullTriggerPx).coerceIn(0f, 1f)
+                                val progress = (currentPullDistance / pullTriggerPx).coerceIn(0f, 1f)
+                                val bubbleScale = (0.72f + 0.28f * progress).coerceIn(0.72f, 1.06f)
                                 Surface(
                                     shape = CircleShape,
                                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -1094,8 +424,13 @@ internal fun BrowserScreen(
                                         .offset {
                                             IntOffset(
                                                 x = 0,
-                                                y = (effectiveTop + pullDistancePx - 20.dp.toPx()).roundToInt(),
+                                                y = (effectiveTop + currentPullDistance - 20.dp.toPx()).roundToInt(),
                                             )
+                                        }
+                                        .graphicsLayer {
+                                            scaleX = bubbleScale
+                                            scaleY = bubbleScale
+                                            alpha = (progress * 1.4f).coerceIn(0f, 1f)
                                         }
                                         .size(38.dp),
                                 ) {
@@ -1143,6 +478,7 @@ internal fun BrowserScreen(
                 if (uiState.findState.isActive) {
                     FindInPageBar(
                         state = uiState.findState,
+                        isIncognito = uiState.tab.isIncognito,
                         onQueryChange = onFindQueryChange,
                         onFindPrev = onFindPrev,
                         onFindNext = onFindNext,
@@ -1153,6 +489,7 @@ internal fun BrowserScreen(
                     BrowserToolbar(
                         tab = uiState.tab,
                         tabCount = uiState.displayedTabCount,
+                        hasOtherSectionTabs = uiState.hasOtherSectionTabs,
                         sniffedCount = uiState.sniffedCount,
                         bottomToolbar = bottomToolbar,
                         proxyStatus = uiState.proxyStatus,
@@ -1168,9 +505,11 @@ internal fun BrowserScreen(
                         onSnifferClick = onOpenSniffer,
                         onTabsClick = onTabsClick,
                         onSwitchTabByOffset = onSwitchTabByOffset,
+                        onSwitchToOtherSection = onSwitchToOtherSection,
                         onNewTabQuick = onNewTabClick,
                         onNewIncognitoTabQuick = onNewIncognitoTabClick,
                         onCloseTabQuick = onCloseTabClick,
+                        onCloseAllIncognitoQuick = onCloseAllIncognitoClick,
                         onMoreClick = onOpenMenu,
                         modifier = barModifier,
                     )
@@ -1200,6 +539,7 @@ internal fun BrowserScreen(
                 expanded = uiState.isMenuVisible && !uiState.isAddressBarEditing && uiState.customView == null,
                 bottomToolbar = bottomToolbar,
                 tab = uiState.tab,
+                incognitoTabCount = uiState.incognitoTabCount,
                 isBookmarked = uiState.isBookmarked,
                 isSiteAdBlockEnabled = uiState.isSiteAdBlockEnabled,
                 webDarkMode = uiState.webDarkMode,
@@ -1212,6 +552,7 @@ internal fun BrowserScreen(
                 onReloadOrStop = onReloadOrStopClick,
                 onNewTab = onNewTabClick,
                 onNewIncognitoTab = onNewIncognitoTabClick,
+                onCloseAllIncognito = onCloseAllIncognitoClick,
                 onHistory = onOpenHistory,
                 onBookmarks = onOpenBookmarks,
                 onFindInPage = onOpenFindInPage,
@@ -1243,6 +584,7 @@ internal fun BrowserScreen(
                 onQueryChanged = onQueryChanged,
                 onDeleteHistorySuggestion = onDeleteHistorySuggestion,
                 onSelectSearchEngine = onSelectSearchEngine,
+                onSelectOpenTab = onSelectOpenTab,
                 onSubmit = onSubmitInput,
                 onCopyCurrentUrl = onCopyUrl,
                 onShareCurrentUrl = onShareUrl,
@@ -1260,11 +602,16 @@ internal fun BrowserScreen(
             securityState = uiState.tab.securityState,
             sslErrorMessage = uiState.tab.sslErrorMessage,
             blockedCount = uiState.tab.blockedCount,
+            blockedRequests = uiState.blockedRequests,
             isSiteAdBlockEnabled = uiState.isSiteAdBlockEnabled,
             isDesktopMode = uiState.tab.isDesktopMode,
             siteSetting = uiState.currentSiteSetting,
+            currentProxyPolicy = uiState.currentSiteProxyPolicy,
+            showProxyRouting = uiState.proxyStatus.coreAvailable,
             onToggleSiteAdBlock = onToggleSiteAdBlock,
+            onAllowBlockedHost = onAllowBlockedHost,
             onToggleDesktopMode = onToggleDesktopMode,
+            onUpdateProxyPolicy = onUpdateSiteProxyPolicy,
             onUpdatePermission = onUpdateSitePermission,
             onOpenSiteSettings = onOpenSiteSettings,
             onDismiss = { showSiteInfoDialog = false },

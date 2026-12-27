@@ -109,6 +109,9 @@ interface HistoryDao {
     @Query("SELECT * FROM history ORDER BY lastVisitAt DESC LIMIT :limit")
     fun observeRecent(limit: Int = Int.MAX_VALUE): Flow<List<HistoryEntity>>
 
+    @Query("SELECT COUNT(*) FROM history")
+    suspend fun count(): Int
+
     @Query("SELECT * FROM history WHERE title LIKE '%' || :query || '%' OR url LIKE '%' || :query || '%' ORDER BY visitCount DESC, lastVisitAt DESC LIMIT :limit")
     suspend fun search(query: String, limit: Int = 20): List<HistoryEntity>
 
@@ -301,6 +304,9 @@ interface ProxyDao {
     @Query("SELECT * FROM proxy_subscriptions")
     suspend fun getSubscriptions(): List<ProxySubscriptionEntity>
 
+    @Query("SELECT EXISTS(SELECT 1 FROM proxy_subscriptions WHERE id = :id)")
+    suspend fun subscriptionExists(id: Long): Boolean
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSubscription(entity: ProxySubscriptionEntity): Long
 
@@ -354,11 +360,13 @@ interface ProxyDao {
     suspend fun replaceSubscriptionNodes(
         subscriptionId: Long,
         entities: List<ProxyNodeEntity>,
-    ) {
+    ): Boolean {
+        if (!subscriptionExists(subscriptionId)) return false
         deleteNodesBySubscription(subscriptionId)
         if (entities.isNotEmpty()) {
             insertNodes(entities)
         }
+        return true
     }
 
     @Transaction

@@ -8,6 +8,7 @@ import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +40,7 @@ internal fun BookmarkItemCard(
     parentName: String?,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    onOpenInIncognito: () -> Unit = {},
     onEdit: () -> Unit,
     onMove: () -> Unit,
     onDelete: () -> Unit,
@@ -76,8 +78,18 @@ internal fun BookmarkItemCard(
                     ChromePopupMenu(
                         expanded = showMenu,
                         onDismissRequest = { showMenu = false },
-                        minWidth = 176.dp,
+                        minWidth = 196.dp,
                     ) {
+                        if (!item.isFolder && item.url.isNotBlank()) {
+                            ChromePopupMenuItem(
+                                text = stringResource(R.string.bookmarks_open_incognito),
+                                leadingIcon = Icons.Rounded.VisibilityOff,
+                                onClick = {
+                                    showMenu = false
+                                    onOpenInIncognito()
+                                },
+                            )
+                        }
                         ChromePopupMenuItem(
                             text = stringResource(R.string.bookmarks_edit),
                             leadingIcon = Icons.Rounded.Edit,

@@ -27,4 +27,6 @@
     <string name="bookmarks_delete_folder_title">删除文件夹？</string>
     <string name="bookmarks_delete_folder_message">确定删除“%1$s”及其包含的所有内容吗？</string>
     <string name="bookmarks_delete_selected_message">确定删除选中的 %1$d 项吗（包含文件夹内的全部内容）？</string>
+    <string name="bookmarks_open_incognito">在无痕标签打开</string>
+    <string name="bookmarks_incognito_context">当前处于无痕窗口 · 点击书签将在无痕标签中打开</string>
 </resources>

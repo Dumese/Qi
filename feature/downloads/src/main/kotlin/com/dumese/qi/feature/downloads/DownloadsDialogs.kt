@@ -23,11 +23,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -54,7 +54,14 @@ internal fun AddDownloadDialog(
     val context = LocalContext.current
     var url by remember { mutableStateOf("") }
     var fileName by remember { mutableStateOf("") }
-    var threads by remember { mutableIntStateOf(defaultThreads) }
+    val threadSliderState = remember(defaultThreads) {
+        SliderState(
+            value = defaultThreads.coerceIn(1, 16).toFloat(),
+            steps = 14,
+            trackRange = 1f..16f,
+        )
+    }
+    val threads = threadSliderState.value.roundToInt().coerceIn(1, 16)
     val urlValid = url.trim().let {
         it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true)
     }
@@ -108,10 +115,8 @@ internal fun AddDownloadDialog(
                 modifier = Modifier.padding(top = 4.dp),
             )
             Slider(
-                value = threads.toFloat(),
-                onValueChange = { threads = it.roundToInt().coerceIn(1, 16) },
-                valueRange = 1f..16f,
-                steps = 14,
+                state = threadSliderState,
+                onValueChange = { threadSliderState.value = it },
             )
             if (isProxyActive) {
                 Text(

@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.SearchManager
 import android.content.ComponentCallbacks2
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.compose.setContent
@@ -12,7 +13,6 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -56,18 +56,21 @@ import com.dumese.qi.core.designsystem.component.QiLogo
 import com.dumese.qi.core.ui.component.FaviconProvider
 import com.dumese.qi.core.ui.component.LocalFaviconProvider
 import com.dumese.qi.core.ui.component.LocalFaviconVersion
+import com.dumese.qi.core.ui.component.LocalInPictureInPictureMode
 import com.dumese.qi.core.ui.component.SiteFavicon
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -94,6 +97,7 @@ import com.dumese.qi.core.data.repository.UserSettingsRepository
 import com.dumese.qi.core.designsystem.theme.LocalQiThemeConfig
 import com.dumese.qi.core.designsystem.theme.QiTheme
 import com.dumese.qi.core.designsystem.theme.QiShapes
+import com.dumese.qi.core.download.DownloadManager
 import com.dumese.qi.core.download.DownloadService
 import com.dumese.qi.core.model.SearchEngine
 import com.dumese.qi.core.model.ThemeMode
@@ -122,7 +126,6 @@ import com.dumese.qi.feature.tabs.TabsNavKey
 import com.dumese.qi.feature.tabs.tabsEntries
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import androidx.lifecycle.lifecycleScope
 import dagger.hilt.android.AndroidEntryPoint
@@ -132,6 +135,9 @@ private sealed interface PendingAppIntent {
     data class OpenUrl(val url: String) : PendingAppIntent
     data class SearchQuery(val query: String) : PendingAppIntent
     data object OpenDownloads : PendingAppIntent
+    data object NewTab : PendingAppIntent
+    data object NewIncognitoTab : PendingAppIntent
+    data object QuickSearch : PendingAppIntent
 }
 
 @AndroidEntryPoint
@@ -146,7 +152,14 @@ class MainActivity : AppCompatActivity() {
     @Inject
     lateinit var searchEngineRepository: SearchEngineRepository
 
+    @Inject
+    lateinit var downloadManager: DownloadManager
+
     private val pendingIntentEvent = MutableStateFlow<PendingAppIntent?>(null)
+    private val inPictureInPictureState = MutableStateFlow(false)
+    private val incognitoLockedState = MutableStateFlow(false)
+    @Volatile
+    private var incognitoLockEnabledSnapshot: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -158,8 +171,18 @@ class MainActivity : AppCompatActivity() {
             val settings by userSettingsRepository.userSettings
                 .collectAsStateWithLifecycle(initialValue = UserSettings())
             val activeTab by tabManager.activeTabState.collectAsStateWithLifecycle()
+            val incognitoCount by tabManager.incognitoTabCount.collectAsStateWithLifecycle()
             val pendingIntent by pendingIntentEvent.collectAsStateWithLifecycle()
+            val inPipMode by inPictureInPictureState.collectAsStateWithLifecycle()
+            val incognitoLocked by incognitoLockedState.collectAsStateWithLifecycle()
             var tabSwitcherIncognitoVisible by remember { mutableStateOf(false) }
+
+            LaunchedEffect(settings.incognitoLockEnabled, incognitoCount) {
+                incognitoLockEnabledSnapshot = settings.incognitoLockEnabled
+                if (!settings.incognitoLockEnabled || incognitoCount <= 0) {
+                    incognitoLockedState.value = false
+                }
+            }
             val darkTheme = when (settings.themeMode) {
                 ThemeMode.System -> isSystemInDarkTheme()
                 ThemeMode.Light -> false
@@ -176,15 +199,29 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             QiTheme(darkTheme = darkTheme, dynamicColor = settings.dynamicColor) {
-                QiApp(
-                    tabManager = tabManager,
-                    bottomToolbar = settings.bottomToolbar,
-                    pendingIntent = pendingIntent,
-                    onConsumePendingIntent = { pendingIntentEvent.value = null },
-                    onTabSwitcherIncognitoVisibleChanged = { tabSwitcherIncognitoVisible = it },
-                )
+                CompositionLocalProvider(LocalInPictureInPictureMode provides inPipMode) {
+                    QiApp(
+                        tabManager = tabManager,
+                        activeTabIsIncognito = activeTab.isIncognito,
+                        bottomToolbar = settings.bottomToolbar,
+                        incognitoLocked = incognitoLocked,
+                        tabSwitcherIncognitoVisible = tabSwitcherIncognitoVisible,
+                        pendingIntent = pendingIntent,
+                        onConsumePendingIntent = { pendingIntentEvent.value = null },
+                        onTabSwitcherIncognitoVisibleChanged = { tabSwitcherIncognitoVisible = it },
+                        onUnlockIncognito = { incognitoLockedState.value = false },
+                    )
+                }
             }
         }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration,
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        inPictureInPictureState.value = isInPictureInPictureMode
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -200,6 +237,17 @@ class MainActivity : AppCompatActivity() {
             return
         }
         when (intent.action) {
+            IncognitoSessionNotification.ACTION_CLOSE_ALL_INCOGNITO -> {
+                tabManager.closeAllTabs(isIncognito = true)
+                incognitoLockedState.value = false
+                lifecycleScope.launch {
+                    downloadManager.clearIncognitoRecords()
+                }
+                IncognitoSessionNotification.sync(this, 0)
+            }
+            ACTION_NEW_TAB -> pendingIntentEvent.value = PendingAppIntent.NewTab
+            ACTION_NEW_INCOGNITO_TAB -> pendingIntentEvent.value = PendingAppIntent.NewIncognitoTab
+            ACTION_QUICK_SEARCH -> pendingIntentEvent.value = PendingAppIntent.QuickSearch
             Intent.ACTION_VIEW -> {
                 val url = intent.dataString?.trim().orEmpty()
                 if (UrlResolver.isHttpOrHttpsUrl(url)) {
@@ -249,8 +297,19 @@ class MainActivity : AppCompatActivity() {
         tabManager.onAppForeground()
     }
 
+    override fun onResume() {
+        super.onResume()
+        IncognitoSessionNotification.sync(this, tabManager.incognitoTabCount.value)
+    }
+
     override fun onStop() {
         super.onStop()
+        if (incognitoLockEnabledSnapshot &&
+            tabManager.incognitoTabCount.value > 0 &&
+            canAuthenticateIncognitoLock(this)
+        ) {
+            incognitoLockedState.value = true
+        }
         tabManager.onAppBackground()
     }
 
@@ -266,6 +325,9 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private val SHARED_URL_REGEX = Regex("https?://[^\\s<>\"']+", RegexOption.IGNORE_CASE)
+        const val ACTION_NEW_TAB = "com.dumese.qi.action.NEW_TAB"
+        const val ACTION_NEW_INCOGNITO_TAB = "com.dumese.qi.action.NEW_INCOGNITO_TAB"
+        const val ACTION_QUICK_SEARCH = "com.dumese.qi.action.QUICK_SEARCH"
     }
 
     internal fun handlePendingSearch(query: String) {
@@ -276,13 +338,18 @@ class MainActivity : AppCompatActivity() {
 @Composable
 private fun QiApp(
     tabManager: TabManager,
+    activeTabIsIncognito: Boolean,
     bottomToolbar: Boolean,
+    incognitoLocked: Boolean,
+    tabSwitcherIncognitoVisible: Boolean,
     pendingIntent: PendingAppIntent?,
     onConsumePendingIntent: () -> Unit,
     onTabSwitcherIncognitoVisibleChanged: (Boolean) -> Unit,
+    onUnlockIncognito: () -> Unit,
 ) {
     val backStack = rememberNavBackStack(BrowserNavKey)
     val tabTransition = remember { TabSwitcherTransitionController() }
+    var quickSearchToken by remember { mutableIntStateOf(0) }
     val faviconVersion by tabManager.faviconVersion.collectAsStateWithLifecycle()
     val faviconProvider = remember(tabManager) {
         FaviconProvider { url, isIncognito -> tabManager.loadFavicon(url, isIncognito) }
@@ -335,6 +402,22 @@ private fun QiApp(
                 if (backStack.lastOrNull() != DownloadsNavKey) {
                     backStack.add(DownloadsNavKey)
                 }
+            }
+            PendingAppIntent.NewTab -> {
+                while (backStack.size > 1) backStack.removeLastOrNull()
+                tabManager.createTab(isIncognito = false, select = true)
+            }
+            PendingAppIntent.NewIncognitoTab -> {
+                while (backStack.size > 1) backStack.removeLastOrNull()
+                tabManager.createTab(isIncognito = true, select = true)
+            }
+            PendingAppIntent.QuickSearch -> {
+                while (backStack.size > 1) backStack.removeLastOrNull()
+                val cur = tabManager.activeTabState.value
+                if (cur.isIncognito || !cur.isNewTab) {
+                    tabManager.createTab(isIncognito = false, select = true)
+                }
+                quickSearchToken++
             }
         }
         onConsumePendingIntent()
@@ -417,6 +500,7 @@ private fun QiApp(
         entryProvider = entryProvider {
             browserEntries(
                 isSystemBarsActive = { backStack.lastOrNull() == BrowserNavKey },
+                quickSearchToken = quickSearchToken,
                 onOpenTabs = { backStack.add(TabsNavKey) },
                 onOpenBookmarks = { backStack.add(BookmarksNavKey) },
                 onOpenHistory = { backStack.add(HistoryNavKey) },
@@ -433,13 +517,21 @@ private fun QiApp(
                 onIncognitoSectionVisibleChanged = onTabSwitcherIncognitoVisibleChanged,
             )
             bookmarksEntries(
+                isIncognitoContext = activeTabIsIncognito,
                 onBack = popBack,
                 onOpenUrl = { url ->
                     tabManager.loadUrl(url)
                     popBack()
                 },
+                onOpenUrlInNewTab = { url, incognito ->
+                    tabManager.createTab(url = url, isIncognito = incognito, select = true)
+                    while (backStack.size > 1) {
+                        backStack.removeLastOrNull()
+                    }
+                },
             )
             historyEntries(
+                isIncognitoContext = activeTabIsIncognito,
                 onBack = popBack,
                 onOpenUrl = { url ->
                     tabManager.loadUrl(url)
@@ -485,6 +577,22 @@ private fun QiApp(
             controller = tabTransition,
             bottomToolbar = bottomToolbar,
             onFinished = { tabTransition.finish() },
+        )
+    }
+
+    val shouldShowIncognitoLock = incognitoLocked &&
+        (activeTabIsIncognito || tabSwitcherIncognitoVisible)
+    if (shouldShowIncognitoLock) {
+        IncognitoLockOverlay(
+            onUnlocked = onUnlockIncognito,
+            onSwitchToNormal = {
+                if (!tabManager.switchToSection(isIncognito = false)) {
+                    tabManager.createTab(isIncognito = false, select = true)
+                }
+                while (backStack.size > 1) {
+                    backStack.removeLastOrNull()
+                }
+            },
         )
     }
     }
@@ -581,6 +689,17 @@ private fun TabSwitcherTransitionOverlay(
         else -> ((t - 0.28f) / 0.52f).coerceIn(0f, 1f)
     }
     val cardHeaderHeightDp = with(density) { (headerHeightPx * frac).toDp() }
+    val thumbInsetDp = if (spec.isNewFromPlus) 0.dp else lerp(0.dp, QiTabCardDefaults.ThumbnailInset, frac)
+    val thumbCornerDp = if (spec.isNewFromPlus) 0.dp else lerp(0.dp, QiTabCardDefaults.ThumbnailCornerRadius, frac)
+    val outerCardColor = if (spec.isNewFromPlus) {
+        MaterialTheme.colorScheme.surface
+    } else {
+        androidx.compose.ui.graphics.lerp(
+            MaterialTheme.colorScheme.surface,
+            MaterialTheme.colorScheme.primaryContainer,
+            frac,
+        )
+    }
 
     QiTheme(incognito = spec.isIncognito, syncSystemBars = false) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -658,27 +777,31 @@ private fun TabSwitcherTransitionOverlay(
                         } else Modifier,
                     ),
                 shape = RoundedCornerShape(cornerRadius),
-                color = MaterialTheme.colorScheme.surface,
+                color = outerCardColor,
                 shadowElevation = lerp(0.dp, 8.dp, frac),
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     val bitmap = spec.bitmap
+                    val thumbModifier = Modifier
+                        .fillMaxSize()
+                        .padding(
+                            start = thumbInsetDp,
+                            end = thumbInsetDp,
+                            top = cardHeaderHeightDp,
+                            bottom = thumbInsetDp,
+                        )
+                        .clip(RoundedCornerShape(thumbCornerDp))
                     if (bitmap != null && !spec.isNewFromPlus) {
                         Image(
                             bitmap = bitmap.asImageBitmap(),
                             contentDescription = null,
                             contentScale = ContentScale.FillWidth,
                             alignment = Alignment.TopCenter,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(top = cardHeaderHeightDp),
+                            modifier = thumbModifier,
                         )
                     } else {
                         Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(top = cardHeaderHeightDp)
-                                .background(MaterialTheme.colorScheme.surface),
+                            modifier = thumbModifier.background(MaterialTheme.colorScheme.surface),
                             contentAlignment = Alignment.Center,
                         ) {
                             if (!spec.isNewFromPlus) {

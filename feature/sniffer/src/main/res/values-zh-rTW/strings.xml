@@ -34,4 +34,13 @@
     <string name="sniffer_retry">重試</string>
     <string name="sniffer_empty_desc">播放影片或瀏覽網頁後，嗅探到的媒體資源會顯示在這裡。</string>
     <string name="sniffer_more_options">更多選項</string>
+    <string name="sniffer_pip">子母畫面</string>
+    <string name="sniffer_pip_unavailable">目前裝置不支援子母畫面</string>
+    <string name="sniffer_open_external">以外部播放器開啟</string>
+    <string name="sniffer_no_external_player">找不到可用的外部播放器</string>
+    <string name="sniffer_external_headers_unsupported">外部播放器無法攜帶此媒體所需的請求標頭</string>
+    <string name="sniffer_gesture_brightness">亮度 %1$d%%</string>
+    <string name="sniffer_gesture_volume">音量 %1$d%%</string>
+    <string name="sniffer_gesture_seek_forward">快轉 10 秒</string>
+    <string name="sniffer_gesture_seek_backward">倒轉 10 秒</string>
 </resources>

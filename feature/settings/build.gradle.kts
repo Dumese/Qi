@@ -14,4 +14,5 @@ dependencies {
     implementation(projects.core.download)
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.activity.compose)
+    testImplementation(libs.junit)
 }

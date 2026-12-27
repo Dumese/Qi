@@ -24,4 +24,23 @@
     <string name="tabs_recently_closed">最近閉じたタブ</string>
     <string name="tabs_recently_closed_count">最近閉じたタブ（%1$d）</string>
     <string name="tabs_recently_closed_empty">最近閉じたタブはありません</string>
+    <string name="tabs_close_all_incognito">すべてのシークレットタブを閉じる</string>
+    <string name="tabs_incognito_cleared">すべてのシークレットタブを閉じて消去しました</string>
+    <string name="tabs_new_incognito_cta">新しいシークレットタブ</string>
+    <string name="tabs_group_set">グループに追加</string>
+    <string name="tabs_group_remove">グループから外す</string>
+    <string name="tabs_group_dialog_title">タブグループ</string>
+    <string name="tabs_group_name_hint">グループ名</string>
+    <string name="tabs_group_color_label">カラーラベル</string>
+    <string name="tabs_group_color_blue">ブルー</string>
+    <string name="tabs_group_color_teal">ティール</string>
+    <string name="tabs_group_color_green">グリーン</string>
+    <string name="tabs_group_color_orange">オレンジ</string>
+    <string name="tabs_group_color_purple">パープル</string>
+    <string name="tabs_group_color_pink">ピンク</string>
+    <string name="tabs_group_save">保存</string>
+    <string name="tabs_group_ungroup">グループ解除</string>
+    <string name="tabs_move_earlier">前へ移動</string>
+    <string name="tabs_move_later">後ろへ移動</string>
+    <string name="tabs_move_to_start">先頭へ移動</string>
 </resources>

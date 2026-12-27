@@ -34,4 +34,13 @@
     <string name="sniffer_retry">再試行</string>
     <string name="sniffer_empty_desc">動画を再生したりページを閲覧したりすると、検出されたメディアがここに表示されます。</string>
     <string name="sniffer_more_options">その他のオプション</string>
+    <string name="sniffer_pip">ピクチャー イン ピクチャー</string>
+    <string name="sniffer_pip_unavailable">この端末はピクチャー イン ピクチャーに対応していません</string>
+    <string name="sniffer_open_external">外部プレーヤーで開く</string>
+    <string name="sniffer_no_external_player">外部プレーヤーアプリが見つかりません</string>
+    <string name="sniffer_external_headers_unsupported">外部プレーヤーはこのメディアに必要なリクエストヘッダーを受け取れません</string>
+    <string name="sniffer_gesture_brightness">明るさ %1$d%%</string>
+    <string name="sniffer_gesture_volume">音量 %1$d%%</string>
+    <string name="sniffer_gesture_seek_forward">+10秒</string>
+    <string name="sniffer_gesture_seek_backward">-10秒</string>
 </resources>

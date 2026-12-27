@@ -27,4 +27,6 @@
     <string name="bookmarks_delete_folder_title">Delete folder?</string>
     <string name="bookmarks_delete_folder_message">Delete "%1$s" and all items inside it?</string>
     <string name="bookmarks_delete_selected_message">Delete %1$d selected items (including any items inside selected folders)?</string>
+    <string name="bookmarks_open_incognito">Open in incognito tab</string>
+    <string name="bookmarks_incognito_context">Opened from incognito · taps load in your incognito tab</string>
 </resources>

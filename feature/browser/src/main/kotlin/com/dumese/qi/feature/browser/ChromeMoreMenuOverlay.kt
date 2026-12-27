@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
@@ -86,7 +85,7 @@ import com.dumese.qi.core.designsystem.theme.tabularNumbers
 import com.dumese.qi.core.ui.component.QiStatusBadge
 import androidx.compose.foundation.BorderStroke
 
-private val ChromeEmphasizedDecelerate = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
+private val ChromeMenuExitEasing = CubicBezierEasing(0.3f, 0.0f, 0.8f, 0.15f)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -94,6 +93,7 @@ internal fun ChromeMoreMenuOverlay(
     expanded: Boolean,
     bottomToolbar: Boolean,
     tab: TabState,
+    incognitoTabCount: Int = 0,
     isBookmarked: Boolean,
     isSiteAdBlockEnabled: Boolean = true,
     webDarkMode: WebDarkMode = WebDarkMode.FollowApp,
@@ -106,6 +106,7 @@ internal fun ChromeMoreMenuOverlay(
     onReloadOrStop: () -> Unit,
     onNewTab: () -> Unit,
     onNewIncognitoTab: () -> Unit,
+    onCloseAllIncognito: () -> Unit = {},
     onHistory: () -> Unit,
     onBookmarks: () -> Unit,
     onFindInPage: () -> Unit,
@@ -127,55 +128,58 @@ internal fun ChromeMoreMenuOverlay(
 
     val transition = rememberTransition(visibleState, label = "chrome_more_menu")
     val isEntering = visibleState.targetState
+    val motionScheme = MaterialTheme.motionScheme
 
     val containerAlphaState = transition.animateFloat(
         transitionSpec = {
-            if (targetState) tween(durationMillis = 55, easing = LinearEasing)
-            else tween(durationMillis = 120, delayMillis = 45, easing = LinearEasing)
+            if (targetState) motionScheme.fastEffectsSpec()
+            else tween(durationMillis = 110, delayMillis = 35, easing = LinearEasing)
         },
         label = "menu_alpha",
     ) { if (it) 1f else 0f }
 
     val scaleXState = transition.animateFloat(
         transitionSpec = {
-            if (targetState) tween(durationMillis = 230, easing = ChromeEmphasizedDecelerate)
-            else tween(durationMillis = 160, easing = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f))
+            if (targetState) motionScheme.defaultSpatialSpec()
+            else tween(durationMillis = 150, easing = ChromeMenuExitEasing)
         },
         label = "menu_scale_x",
-    ) { if (it) 1f else if (isEntering) 0.44f else 0.56f }
+    ) { if (it) 1f else if (isEntering) 0.72f else 0.78f }
 
     val scaleYState = transition.animateFloat(
         transitionSpec = {
-            if (targetState) tween(durationMillis = 240, easing = ChromeEmphasizedDecelerate)
-            else tween(durationMillis = 160, easing = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f))
+            if (targetState) motionScheme.defaultSpatialSpec()
+            else tween(durationMillis = 150, easing = ChromeMenuExitEasing)
         },
         label = "menu_scale_y",
-    ) { if (it) 1f else if (isEntering) 0.22f else 0.48f }
+    ) { if (it) 1f else if (isEntering) 0.56f else 0.68f }
 
     val density = LocalDensity.current
     val slideSign = if (bottomToolbar) 1f else -1f
-    val slideOffsetPx = with(density) { (if (isEntering) 8.dp else 14.dp).toPx() } * slideSign
+    val slideOffsetPx = with(density) { (if (isEntering) 8.dp else 12.dp).toPx() } * slideSign
     val containerOffsetYState = transition.animateFloat(
         transitionSpec = {
-            if (targetState) tween(durationMillis = 240, easing = ChromeEmphasizedDecelerate)
-            else tween(durationMillis = 160, easing = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f))
+            if (targetState) motionScheme.defaultSpatialSpec()
+            else tween(durationMillis = 150, easing = ChromeMenuExitEasing)
         },
         label = "menu_offset_y",
     ) { if (it) 0f else slideOffsetPx }
 
     val itemProgressState = transition.animateFloat(
         transitionSpec = {
-            if (targetState) tween(durationMillis = 250, easing = ChromeEmphasizedDecelerate)
-            else tween(durationMillis = 110, easing = LinearEasing)
+            if (targetState) motionScheme.defaultEffectsSpec()
+            else tween(durationMillis = 100, easing = LinearEasing)
         },
         label = "menu_items_progress",
     ) { if (it) 1f else 0f }
     val itemProgressProvider = remember(itemProgressState) { { itemProgressState.value } }
     val darkAppearance = isQiDarkAppearance()
+    val scrimMaxAlpha = if (darkAppearance) 0.24f else 0.08f
 
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .background(Color.Black.copy(alpha = scrimMaxAlpha * containerAlphaState.value.coerceIn(0f, 1f)))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -186,12 +190,12 @@ internal fun ChromeMoreMenuOverlay(
             Modifier
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
-                .padding(bottom = 6.dp, end = 6.dp)
+                .padding(bottom = 8.dp, end = 8.dp)
         } else {
             Modifier
                 .align(Alignment.TopEnd)
                 .statusBarsPadding()
-                .padding(top = 6.dp, end = 6.dp)
+                .padding(top = 8.dp, end = 8.dp)
         }
         Surface(
             modifier = anchorModifier
@@ -203,7 +207,7 @@ internal fun ChromeMoreMenuOverlay(
                 )
                 .graphicsLayer {
                     transformOrigin = TransformOrigin(0.95f, if (bottomToolbar) 0.96f else 0.04f)
-                    alpha = containerAlphaState.value
+                    alpha = containerAlphaState.value.coerceIn(0f, 1f)
                     scaleX = scaleXState.value
                     scaleY = scaleYState.value
                     translationY = containerOffsetYState.value
@@ -212,11 +216,12 @@ internal fun ChromeMoreMenuOverlay(
             color = MaterialTheme.qiElevatedOverlay,
             shadowElevation = 8.dp,
             tonalElevation = 0.dp,
-            border = if (darkAppearance) {
-                BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-            } else {
-                null
-            },
+            border = BorderStroke(
+                0.5.dp,
+                MaterialTheme.colorScheme.outlineVariant.copy(
+                    alpha = if (darkAppearance) 0.6f else 0.45f,
+                ),
+            ),
         ) {
             Column(
                 modifier = Modifier
@@ -314,12 +319,13 @@ internal fun ChromeMoreMenuOverlay(
                     ProxyRuntimeState.Error -> stringResource(R.string.browser_proxy_error)
                     ProxyRuntimeState.Stopped -> stringResource(R.string.browser_proxy_stopped, proxyModeLabel)
                 }
+                // 内嵌状态卡圆角与外框 20dp 保持同心关系（20dp - 8dp ≈ 12dp）
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = QiShapes.Tile,
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 10.dp),
+                        .padding(horizontal = 8.dp),
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
@@ -438,6 +444,21 @@ internal fun ChromeMoreMenuOverlay(
                         onNewIncognitoTab()
                     },
                 )
+                if (tab.isIncognito && incognitoTabCount > 0) {
+                    ChromeMenuItemRow(
+                        index = rowIndex++,
+                        progressProvider = itemProgressProvider,
+                        isEntering = isEntering,
+                        slideSign = slideSign,
+                        icon = Icons.Rounded.Close,
+                        iconTint = MaterialTheme.colorScheme.error,
+                        label = stringResource(R.string.browser_close_all_incognito),
+                        onClick = {
+                            onDismiss()
+                            onCloseAllIncognito()
+                        },
+                    )
+                }
 
                 HorizontalDivider(
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
@@ -497,18 +518,21 @@ internal fun ChromeMoreMenuOverlay(
                     )
                 }
                 if (!tab.isNewTab && !tab.isCrashed && UrlResolver.isHttpOrHttpsUrl(tab.url)) {
-                    ChromeMenuItemRow(
-                        index = rowIndex++,
-                        progressProvider = itemProgressProvider,
-                        isEntering = isEntering,
-                        slideSign = slideSign,
-                        icon = Icons.AutoMirrored.Rounded.AddToHomeScreen,
-                        label = stringResource(R.string.browser_add_to_home),
-                        onClick = {
-                            onDismiss()
-                            onAddToHomeScreen()
-                        },
-                    )
+                    // 无痕模式不提供“添加到主屏幕”，避免把隐私网址以普通快捷方式落盘至桌面
+                    if (!tab.isIncognito) {
+                        ChromeMenuItemRow(
+                            index = rowIndex++,
+                            progressProvider = itemProgressProvider,
+                            isEntering = isEntering,
+                            slideSign = slideSign,
+                            icon = Icons.AutoMirrored.Rounded.AddToHomeScreen,
+                            label = stringResource(R.string.browser_add_to_home),
+                            onClick = {
+                                onDismiss()
+                                onAddToHomeScreen()
+                            },
+                        )
+                    }
                     ChromeMenuItemRow(
                         index = rowIndex++,
                         progressProvider = itemProgressProvider,
@@ -725,12 +749,10 @@ private fun MenuQuickIconButton(
             .size(42.dp)
             .clip(CircleShape)
             .background(
-                color = if (selected) {
-                    MaterialTheme.colorScheme.primaryContainer
-                } else {
-                    MaterialTheme.qiPillContainer.copy(
-                        alpha = if (enabled) 1f else 0.55f,
-                    )
+                color = when {
+                    selected -> MaterialTheme.colorScheme.primaryContainer
+                    enabled -> MaterialTheme.qiPillContainer
+                    else -> Color.Transparent
                 },
                 shape = CircleShape,
             )

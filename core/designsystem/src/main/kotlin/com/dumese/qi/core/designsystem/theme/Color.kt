@@ -68,15 +68,15 @@ val QiDarkSurfaceBright = Color(0xFF373C44)
 val QiDarkSurfaceDim = Color(0xFF111419)
 // endregion
 
-// region 无痕固定炭灰色板
-val IncognitoPrimary = Color(0xFFCFD4DE)
-val IncognitoOnPrimary = Color(0xFF1F232A)
-val IncognitoPrimaryContainer = Color(0xFF363B47)
-val IncognitoOnPrimaryContainer = Color(0xFFE6EAF2)
-val IncognitoSecondary = Color(0xFFB4BAC5)
-val IncognitoOnSecondary = Color(0xFF25292F)
-val IncognitoSecondaryContainer = Color(0xFF323640)
-val IncognitoOnSecondaryContainer = Color(0xFFE0E4EC)
+// region 无痕固定炭灰色板（与普通深色 #111419 保持清晰明度与色温区隔）
+val IncognitoPrimary = Color(0xFFD3C7F8)
+val IncognitoOnPrimary = Color(0xFF231B3B)
+val IncognitoPrimaryContainer = Color(0xFF3A354B)
+val IncognitoOnPrimaryContainer = Color(0xFFECE6FF)
+val IncognitoSecondary = Color(0xFFC0BACF)
+val IncognitoOnSecondary = Color(0xFF282534)
+val IncognitoSecondaryContainer = Color(0xFF353340)
+val IncognitoOnSecondaryContainer = Color(0xFFE4E0EE)
 val IncognitoTertiary = Color(0xFFA7C8CC)
 val IncognitoOnTertiary = Color(0xFF0F2C2E)
 val IncognitoTertiaryContainer = Color(0xFF2C4044)
@@ -85,21 +85,21 @@ val IncognitoError = Color(0xFFF2B8B5)
 val IncognitoOnError = Color(0xFF4A0000)
 val IncognitoErrorContainer = Color(0xFF8C1D18)
 val IncognitoOnErrorContainer = Color(0xFFF9DEDC)
-val IncognitoBackground = Color(0xFF141518)
-val IncognitoOnBackground = Color(0xFFE6E8EC)
-val IncognitoSurface = Color(0xFF141518)
-val IncognitoOnSurface = Color(0xFFE6E8EC)
-val IncognitoSurfaceVariant = Color(0xFF3A3F47)
-val IncognitoOnSurfaceVariant = Color(0xFFA8AEB8)
-val IncognitoOutline = Color(0xFF7A808B)
-val IncognitoOutlineVariant = Color(0xFF383C44)
-val IncognitoSurfaceContainerLowest = Color(0xFF0E0F12)
-val IncognitoSurfaceContainerLow = Color(0xFF1D1E22)
-val IncognitoSurfaceContainer = Color(0xFF24262B)
-val IncognitoSurfaceContainerHigh = Color(0xFF2D3036)
-val IncognitoSurfaceContainerHighest = Color(0xFF373B42)
-val IncognitoSurfaceBright = Color(0xFF383B42)
-val IncognitoSurfaceDim = Color(0xFF141518)
+val IncognitoBackground = Color(0xFF1B1C20)
+val IncognitoOnBackground = Color(0xFFEAEAEF)
+val IncognitoSurface = Color(0xFF1B1C20)
+val IncognitoOnSurface = Color(0xFFEAEAEF)
+val IncognitoSurfaceVariant = Color(0xFF40414B)
+val IncognitoOnSurfaceVariant = Color(0xFFB3B4C0)
+val IncognitoOutline = Color(0xFF7E808D)
+val IncognitoOutlineVariant = Color(0xFF3E404A)
+val IncognitoSurfaceContainerLowest = Color(0xFF141519)
+val IncognitoSurfaceContainerLow = Color(0xFF23242A)
+val IncognitoSurfaceContainer = Color(0xFF2A2B32)
+val IncognitoSurfaceContainerHigh = Color(0xFF33343D)
+val IncognitoSurfaceContainerHighest = Color(0xFF3D3F49)
+val IncognitoSurfaceBright = Color(0xFF40424C)
+val IncognitoSurfaceDim = Color(0xFF1B1C20)
 // endregion
 
 // region 语义状态色（Light / Dark & Incognito）
@@ -173,5 +173,24 @@ val QiAvatarPaletteDark = listOf(
     Color(0xFF45304A),
     Color(0xFF4A2A2A),
     Color(0xFF22414D),
+)
+
+// 标签分组色标：固定品牌调色板，顺序与 TabGroupColor 枚举一致，确保分组在动态取色下仍可辨识
+val QiGroupPaletteLight = listOf(
+    Color(0xFF2B5EA7),
+    Color(0xFF008B8B),
+    Color(0xFF1E7E34),
+    Color(0xFFC66900),
+    Color(0xFF6B4FA3),
+    Color(0xFFB3265C),
+)
+
+val QiGroupPaletteDark = listOf(
+    Color(0xFFA9C7FF),
+    Color(0xFF4DDADA),
+    Color(0xFF7BD88F),
+    Color(0xFFFFB95E),
+    Color(0xFFC9A6FF),
+    Color(0xFFFFB0C8),
 )
 // endregion

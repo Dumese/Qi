@@ -118,4 +118,31 @@
     <string name="settings_text_zoom_preview">網頁文字大小預覽範例</string>
     <string name="settings_text_zoom_reset">重設為 100%</string>
     <string name="settings_more_options">更多選項</string>
+    <string name="settings_search_hint">搜尋設定</string>
+    <string name="settings_search_clear">清除搜尋</string>
+    <string name="settings_search_no_results">無符合的設定項目</string>
+    <string name="settings_adblock_title">廣告過濾</string>
+    <plurals name="settings_adblock_summary_on">
+        <item quantity="other">已開啟 · %1$d 條規則</item>
+    </plurals>
+    <string name="settings_adblock_summary_off">已關閉</string>
+    <string name="settings_adblock_paused">已暫停 · 內建與訂閱規則暫不生效</string>
+    <string name="settings_adblock_section_controls">過濾開關</string>
+    <string name="settings_tracking_protection_desc">自動移除網址中的 utm、spm 等追蹤參數</string>
+    <string name="settings_filter_refresh_all">更新全部訂閱</string>
+    <string name="settings_filter_refreshing">正在更新…</string>
+    <string name="settings_filter_refresh_all_done">已完成 %1$d 個訂閱更新</string>
+    <string name="settings_filter_refresh_all_failed">成功 %1$d 個，失敗 %2$d 個</string>
+    <string name="settings_default_browser">預設瀏覽器</string>
+    <string name="settings_default_browser_is_default">Qi 已設為預設瀏覽器</string>
+    <string name="settings_default_browser_tap">點按將 Qi 設為預設瀏覽器</string>
+    <string name="settings_search_suggestions">搜尋字詞線上聯想</string>
+    <string name="settings_search_suggestions_desc">僅在一般分頁顯示搜尋引擎聯想詞</string>
+    <string name="settings_incognito_lock">離開 Qi 時鎖定無痕分頁</string>
+    <string name="settings_incognito_lock_desc">切回時需驗證生物辨識或裝置鎖定密碼</string>
+    <string name="settings_incognito_lock_unavailable">請先在系統中設定螢幕鎖定或生物辨識</string>
+    <string name="settings_filter_presets">精選推薦規則</string>
+    <string name="settings_filter_preset_added">已新增</string>
+    <string name="settings_clear_stat_items">（%1$d 筆）</string>
+    <string name="settings_clear_stat_cache">（約 %1$s）</string>
 </resources>

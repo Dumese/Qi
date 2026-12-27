@@ -1,5 +1,6 @@
 package com.dumese.qi.core.proxy
 
+import com.dumese.qi.core.model.ProxyDomainPolicy
 import com.dumese.qi.core.model.ProxyMode
 import com.dumese.qi.core.model.ProxyNode
 import kotlinx.serialization.json.Json
@@ -277,5 +278,96 @@ class ProxyParsersTest {
             it.jsonObject["tag"]?.jsonPrimitive?.content == "HY-Plain"
         }.jsonObject["tls"]!!.jsonObject
         assertTrue("insecure" !in optInPlainTls)
+    }
+
+    @Test
+    fun `emits per-domain proxy and direct overrides into route and dns rules`() {
+        val node = ProxyNode(
+            id = 1,
+            name = "Tokyo",
+            protocol = "SOCKS5",
+            outboundJson = """{"type":"socks","tag":"tokyo","server":"1.1.1.1","server_port":1080}""",
+        )
+        val config = Json.parseToJsonElement(
+            SingBoxConfigGenerator.generate(
+                nodes = listOf(node),
+                mode = ProxyMode.Rule,
+                inboundPort = 10808,
+                domainRules = mapOf(
+                    "corp.internal" to ProxyDomainPolicy.Direct,
+                    "Work.Example" to ProxyDomainPolicy.Proxy,
+                    "invalid host" to ProxyDomainPolicy.Proxy,
+                ),
+            ),
+        ).jsonObject
+
+        val routeRules = config["route"]!!.jsonObject["rules"]!!.jsonArray.map { it.jsonObject }
+        val directRule = routeRules.firstOrNull {
+            it["outbound"]?.jsonPrimitive?.content == "direct" && it["domain_suffix"] != null
+        }
+        val proxyRule = routeRules.firstOrNull {
+            it["outbound"]?.jsonPrimitive?.content == "proxy" && it["domain_suffix"] != null
+        }
+        assertNotNull(directRule)
+        assertNotNull(proxyRule)
+        assertEquals(
+            listOf("corp.internal"),
+            directRule!!["domain_suffix"]!!.jsonArray.map { it.jsonPrimitive.content },
+        )
+        assertEquals(
+            listOf("work.example"),
+            proxyRule!!["domain_suffix"]!!.jsonArray.map { it.jsonPrimitive.content },
+        )
+
+        val dnsRules = config["dns"]!!.jsonObject["rules"]!!.jsonArray.map { it.jsonObject }
+        assertTrue(
+            dnsRules.any {
+                it["server"]?.jsonPrimitive?.content == "local" &&
+                    it["domain_suffix"]?.jsonArray?.map { d -> d.jsonPrimitive.content } == listOf("corp.internal")
+            },
+        )
+        assertTrue(
+            dnsRules.any {
+                it["server"]?.jsonPrimitive?.content == "remote" &&
+                    it["domain_suffix"]?.jsonArray?.map { d -> d.jsonPrimitive.content } == listOf("work.example")
+            },
+        )
+    }
+
+    @Test
+    fun `keeps direct domain dns local in global proxy mode`() {
+        val node = ProxyNode(
+            id = 1,
+            name = "Tokyo",
+            protocol = "SOCKS5",
+            outboundJson = """{"type":"socks","tag":"tokyo","server":"1.1.1.1","server_port":1080}""",
+        )
+        val config = Json.parseToJsonElement(
+            SingBoxConfigGenerator.generate(
+                nodes = listOf(node),
+                mode = ProxyMode.Global,
+                inboundPort = 10808,
+                domainRules = mapOf(
+                    "corp.internal" to ProxyDomainPolicy.Direct,
+                    "work.example" to ProxyDomainPolicy.Proxy,
+                ),
+            ),
+        ).jsonObject
+
+        val routeRules = config["route"]!!.jsonObject["rules"]!!.jsonArray.map { it.jsonObject }
+        assertTrue(
+            routeRules.any {
+                it["outbound"]?.jsonPrimitive?.content == "direct" &&
+                    it["domain_suffix"]?.jsonArray?.map { d -> d.jsonPrimitive.content } == listOf("corp.internal")
+            },
+        )
+
+        val dnsRules = config["dns"]!!.jsonObject["rules"]!!.jsonArray.map { it.jsonObject }
+        assertEquals(1, dnsRules.size)
+        assertEquals("local", dnsRules.single()["server"]!!.jsonPrimitive.content)
+        assertEquals(
+            listOf("corp.internal"),
+            dnsRules.single()["domain_suffix"]!!.jsonArray.map { it.jsonPrimitive.content },
+        )
     }
 }

@@ -1,8 +1,14 @@
 package com.dumese.qi.feature.sniffer
 
 import android.app.Activity
+import android.app.PictureInPictureParams
+import android.content.Context
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.media.AudioManager
+import android.net.Uri
+import android.util.Rational
 import android.view.View
 import android.view.ViewGroup
 import androidx.annotation.OptIn
@@ -10,6 +16,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,10 +36,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Speed
@@ -42,8 +52,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
@@ -62,6 +72,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -98,7 +109,9 @@ import com.dumese.qi.core.model.NewDownloadRequest
 import com.dumese.qi.core.sniffer.ResourceClassifier
 import com.dumese.qi.core.ui.component.ChromePopupMenu
 import com.dumese.qi.core.ui.component.ChromePopupMenuItem
+import com.dumese.qi.core.ui.component.LocalInPictureInPictureMode
 import com.dumese.qi.core.ui.component.QiModalBottomSheet
+import com.dumese.qi.core.ui.component.QiSnackbarHost
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -111,6 +124,9 @@ import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import javax.inject.Inject
 import kotlin.math.roundToInt
+
+internal fun hasProtectedPlaybackHeaders(headers: Map<String, String>): Boolean =
+    headers.keys.any { !it.equals("User-Agent", ignoreCase = true) }
 
 @HiltViewModel
 class PlayerViewModel @Inject constructor(
@@ -184,8 +200,11 @@ internal fun MediaPlayerRoute(
     val localView = LocalView.current
     val configuration = LocalConfiguration.current
     val defaultThreads by viewModel.defaultThreads.collectAsStateWithLifecycle()
+    val inPipMode = LocalInPictureInPictureMode.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val audioManager = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
+    var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
 
     var speed by remember { mutableFloatStateOf(1f) }
     var showSpeedMenu by remember { mutableStateOf(false) }
@@ -193,6 +212,8 @@ internal fun MediaPlayerRoute(
     var controlsVisible by remember { mutableStateOf(true) }
     var playerError by remember { mutableStateOf<String?>(null) }
     var showResizeLabel by remember { mutableStateOf(false) }
+    var gestureHudText by remember { mutableStateOf<String?>(null) }
+    var gestureHudToken by remember { mutableIntStateOf(0) }
     var showDownloadDialog by remember { mutableStateOf(false) }
     var isLandscape by remember {
         mutableStateOf(configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
@@ -200,10 +221,18 @@ internal fun MediaPlayerRoute(
 
     val startedText = stringResource(R.string.sniffer_download_started)
     val viewDownloadsText = stringResource(R.string.sniffer_view_downloads)
+    val noExternalPlayerText = stringResource(R.string.sniffer_no_external_player)
+    val externalHeadersUnsupportedText = stringResource(R.string.sniffer_external_headers_unsupported)
+    val pipUnavailableText = stringResource(R.string.sniffer_pip_unavailable)
+    val brightnessFmt = stringResource(R.string.sniffer_gesture_brightness)
+    val volumeFmt = stringResource(R.string.sniffer_gesture_volume)
+    val seekForwardText = stringResource(R.string.sniffer_gesture_seek_forward)
+    val seekBackwardText = stringResource(R.string.sniffer_gesture_seek_backward)
 
     // 沉浸式全屏并保留进入前屏幕方向
     DisposableEffect(window, activity) {
         val prevOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        val prevBrightness = window?.attributes?.screenBrightness ?: -1f
         if (window != null) {
             val controller = WindowCompat.getInsetsController(window, localView)
             controller.systemBarsBehavior =
@@ -211,7 +240,11 @@ internal fun MediaPlayerRoute(
             controller.hide(WindowInsetsCompat.Type.systemBars())
             onDispose {
                 controller.show(WindowInsetsCompat.Type.systemBars())
-                activity?.requestedOrientation = prevOrientation
+                activity.requestedOrientation = prevOrientation
+                // 手势调光仅作用于播放器会话，退出时恢复用户原有亮度
+                if (window.attributes.screenBrightness != prevBrightness) {
+                    window.attributes = window.attributes.apply { screenBrightness = prevBrightness }
+                }
             }
         } else {
             onDispose {
@@ -231,10 +264,19 @@ internal fun MediaPlayerRoute(
         }
     }
 
-    val player = remember(key.url, key.referer, key.headersJson, key.isIncognito, key.userAgent) {
-        val props = viewModel.resolvePlaybackHeaders(key)
+    LaunchedEffect(gestureHudToken) {
+        if (gestureHudToken > 0) {
+            delay(900L)
+            gestureHudText = null
+        }
+    }
+
+    val playbackHeaders = remember(key.url, key.referer, key.headersJson, key.isIncognito, key.userAgent) {
+        viewModel.resolvePlaybackHeaders(key)
+    }
+    val player = remember(key.url, key.isIncognito, playbackHeaders) {
         val dataSourceFactory = OkHttpDataSource.Factory(viewModel.okHttpClient).apply {
-            if (props.isNotEmpty()) setDefaultRequestProperties(props)
+            if (playbackHeaders.isNotEmpty()) setDefaultRequestProperties(playbackHeaders)
         }
         ExoPlayer.Builder(context)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
@@ -281,6 +323,8 @@ internal fun MediaPlayerRoute(
                         )
                         this.player = player
                         this.resizeMode = resizeMode
+                        this.useController = !inPipMode
+                        playerViewRef = this
                         setControllerVisibilityListener(
                             PlayerView.ControllerVisibilityListener { visibility ->
                                 controlsVisible = visibility == View.VISIBLE
@@ -290,8 +334,72 @@ internal fun MediaPlayerRoute(
                 },
                 update = { view ->
                     view.resizeMode = resizeMode
+                    view.useController = !inPipMode
                 },
             )
+
+            // 视频中部手势区：双击左右快进/快退 10 秒，左半屏滑动调亮度，右半屏滑动调音量
+            if (!inPipMode && playerError == null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(vertical = 84.dp)
+                        .pointerInput(player) {
+                            detectTapGestures(
+                                onTap = {
+                                    val pv = playerViewRef
+                                    if (pv != null) {
+                                        if (pv.isControllerFullyVisible) pv.hideController() else pv.showController()
+                                    }
+                                },
+                                onDoubleTap = { offset ->
+                                    val isRight = offset.x >= size.width / 2f
+                                    val deltaMs = if (isRight) 10_000L else -10_000L
+                                    val duration = player.duration.takeIf { it > 0L } ?: Long.MAX_VALUE
+                                    val nextPos = (player.currentPosition + deltaMs).coerceIn(0L, duration)
+                                    player.seekTo(nextPos)
+                                    gestureHudText = if (isRight) seekForwardText else seekBackwardText
+                                    gestureHudToken++
+                                },
+                            )
+                        }
+                        .pointerInput(window, audioManager) {
+                            var adjustLeft = true
+                            var currentBrightness = 0.5f
+                            var currentVolumeFloat = 0.5f
+                            detectVerticalDragGestures(
+                                onDragStart = { startOffset ->
+                                    adjustLeft = startOffset.x < size.width / 2f
+                                    val existing = window?.attributes?.screenBrightness ?: -1f
+                                    currentBrightness = if (existing in 0f..1f) existing else 0.5f
+                                    val maxVol = audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                                        ?.coerceAtLeast(1) ?: 1
+                                    val curVol = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 0
+                                    currentVolumeFloat = curVol.toFloat() / maxVol.toFloat()
+                                },
+                                onVerticalDrag = { _, dragAmount ->
+                                    val delta = -dragAmount / (size.height.coerceAtLeast(1) * 0.7f)
+                                    if (adjustLeft && window != null) {
+                                        currentBrightness = (currentBrightness + delta).coerceIn(0.05f, 1f)
+                                        val attrs = window.attributes
+                                        attrs.screenBrightness = currentBrightness
+                                        window.attributes = attrs
+                                        gestureHudText = brightnessFmt.format((currentBrightness * 100f).roundToInt())
+                                        gestureHudToken++
+                                    } else if (!adjustLeft && audioManager != null) {
+                                        val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                                            .coerceAtLeast(1)
+                                        currentVolumeFloat = (currentVolumeFloat + delta).coerceIn(0f, 1f)
+                                        val target = (currentVolumeFloat * maxVol).roundToInt().coerceIn(0, maxVol)
+                                        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+                                        gestureHudText = volumeFmt.format((target * 100f / maxVol).roundToInt())
+                                        gestureHudToken++
+                                    }
+                                },
+                            )
+                        },
+                )
+            }
 
             if (key.isAudio && playerError == null) {
                 Icon(
@@ -349,7 +457,28 @@ internal fun MediaPlayerRoute(
             }
 
             AnimatedVisibility(
-                visible = showResizeLabel,
+                visible = !inPipMode && gestureHudText != null,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.align(Alignment.Center),
+            ) {
+                gestureHudText?.let { hud ->
+                    Surface(
+                        shape = QiShapes.Pill,
+                        color = Color.Black.copy(alpha = 0.72f),
+                    ) {
+                        Text(
+                            text = hud,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 9.dp),
+                        )
+                    }
+                }
+            }
+
+            AnimatedVisibility(
+                visible = !inPipMode && showResizeLabel,
                 enter = fadeIn(),
                 exit = fadeOut(),
                 modifier = Modifier.align(Alignment.Center),
@@ -373,7 +502,7 @@ internal fun MediaPlayerRoute(
             }
 
             AnimatedVisibility(
-                visible = controlsVisible || playerError != null,
+                visible = !inPipMode && (controlsVisible || playerError != null),
                 enter = fadeIn(),
                 exit = fadeOut(),
                 modifier = Modifier.align(Alignment.TopCenter),
@@ -456,6 +585,55 @@ internal fun MediaPlayerRoute(
                             tint = Color.White,
                         )
                     }
+                    if (!key.isAudio) {
+                        IconButton(
+                            onClick = {
+                                val params = PictureInPictureParams.Builder()
+                                    .setAspectRatio(Rational(16, 9))
+                                    .build()
+                                val entered = runCatching {
+                                    activity?.enterPictureInPictureMode(params) == true
+                                }.getOrDefault(false)
+                                if (!entered) {
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar(pipUnavailableText)
+                                    }
+                                }
+                            },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PictureInPictureAlt,
+                                contentDescription = stringResource(R.string.sniffer_pip),
+                                tint = Color.White,
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = {
+                            if (hasProtectedPlaybackHeaders(playbackHeaders)) {
+                                scope.launch {
+                                    snackbarHostState.showSnackbar(externalHeadersUnsupportedText)
+                                }
+                                return@IconButton
+                            }
+                            val mime = if (key.isAudio) "audio/*" else "video/*"
+                            val external = Intent(Intent.ACTION_VIEW).apply {
+                                setDataAndType(Uri.parse(key.url), mime)
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            runCatching {
+                                context.startActivity(Intent.createChooser(external, null))
+                            }.onFailure {
+                                scope.launch { snackbarHostState.showSnackbar(noExternalPlayerText) }
+                            }
+                        },
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                            contentDescription = stringResource(R.string.sniffer_open_external),
+                            tint = Color.White,
+                        )
+                    }
                     IconButton(onClick = { showDownloadDialog = true }) {
                         Icon(
                             imageVector = Icons.Rounded.Download,
@@ -466,7 +644,7 @@ internal fun MediaPlayerRoute(
                 }
             }
 
-            SnackbarHost(
+            QiSnackbarHost(
                 hostState = snackbarHostState,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -511,7 +689,14 @@ private fun PlayerDownloadDialog(
     var fileName by remember(key) {
         mutableStateOf(key.title.ifBlank { ResourceClassifier.extractDisplayName(key.url) })
     }
-    var threadCount by remember(defaultThreads) { mutableIntStateOf(defaultThreads) }
+    val threadSliderState = remember(defaultThreads) {
+        SliderState(
+            value = defaultThreads.coerceIn(1, 16).toFloat(),
+            steps = 14,
+            trackRange = 1f..16f,
+        )
+    }
+    val threadCount = threadSliderState.value.roundToInt().coerceIn(1, 16)
     QiModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
@@ -540,10 +725,8 @@ private fun PlayerDownloadDialog(
                 style = MaterialTheme.typography.bodyMedium.tabularNumbers(),
             )
             Slider(
-                value = threadCount.toFloat(),
-                onValueChange = { threadCount = it.roundToInt().coerceIn(1, 16) },
-                valueRange = 1f..16f,
-                steps = 14,
+                state = threadSliderState,
+                onValueChange = { threadSliderState.value = it },
             )
             Row(
                 modifier = Modifier

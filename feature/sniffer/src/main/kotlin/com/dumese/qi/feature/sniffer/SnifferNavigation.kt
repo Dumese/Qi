@@ -31,10 +31,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +43,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,6 +75,7 @@ import com.dumese.qi.core.ui.component.ChromePopupMenu
 import com.dumese.qi.core.ui.component.ChromePopupMenuItem
 import com.dumese.qi.core.ui.component.QiEmptyState
 import com.dumese.qi.core.ui.component.QiListItemCard
+import com.dumese.qi.core.ui.component.QiSnackbarHost
 import com.dumese.qi.core.ui.component.QiStatusBadge
 import com.dumese.qi.core.ui.component.QiStatusTone
 import com.dumese.qi.core.ui.component.QiTopAppBar
@@ -297,11 +299,14 @@ internal fun SnifferRoute(
 
     QiTheme(incognito = uiState.isIncognito) {
         val pageBackground = MaterialTheme.qiListBackdrop
+        val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
         Scaffold(
+            modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
             containerColor = pageBackground,
-            snackbarHost = { SnackbarHost(snackbarHostState) },
+            snackbarHost = { QiSnackbarHost(snackbarHostState) },
             topBar = {
                 QiTopAppBar(
+                    scrollBehavior = scrollBehavior,
                     title = { Text(stringResource(R.string.sniffer_title, uiState.allResources.size)) },
                     navigationIcon = {
                         IconButton(onClick = onBack) {

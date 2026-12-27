@@ -1,5 +1,6 @@
 package com.dumese.qi.core.network.di
 
+import com.dumese.qi.core.model.ProxyDomainPolicy
 import com.dumese.qi.core.model.ProxyMode
 import com.dumese.qi.core.model.ProxyNode
 import com.dumese.qi.core.model.ProxyRuntimeState
@@ -123,6 +124,7 @@ class ProxyAwareOkHttpClientTest {
 
         override fun setMode(mode: ProxyMode) = Unit
         override fun setAllowPinSha256Insecure(enabled: Boolean) = Unit
+        override fun setDomainRules(rules: Map<String, ProxyDomainPolicy>) = Unit
         override fun selectNode(node: ProxyNode?) = Unit
         override fun start(nodes: List<ProxyNode>, mode: ProxyMode) = Unit
         override fun syncNodes(nodes: List<ProxyNode>) = Unit

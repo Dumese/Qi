@@ -118,4 +118,32 @@
     <string name="settings_text_zoom_preview">Sample webpage text preview</string>
     <string name="settings_text_zoom_reset">Reset to 100%</string>
     <string name="settings_more_options">More options</string>
+    <string name="settings_search_hint">Search settings</string>
+    <string name="settings_search_clear">Clear search</string>
+    <string name="settings_search_no_results">No matching settings</string>
+    <string name="settings_adblock_title">Ad blocking</string>
+    <plurals name="settings_adblock_summary_on">
+        <item quantity="one">On · %1$d rule</item>
+        <item quantity="other">On · %1$d rules</item>
+    </plurals>
+    <string name="settings_adblock_summary_off">Off</string>
+    <string name="settings_adblock_paused">Paused · built-in and subscribed rules inactive</string>
+    <string name="settings_adblock_section_controls">Protection</string>
+    <string name="settings_tracking_protection_desc">Remove tracking parameters such as utm and spm from URLs</string>
+    <string name="settings_filter_refresh_all">Refresh all subscriptions</string>
+    <string name="settings_filter_refreshing">Updating…</string>
+    <string name="settings_filter_refresh_all_done">Refreshed (%1$d)</string>
+    <string name="settings_filter_refresh_all_failed">Refreshed %1$d, failed %2$d</string>
+    <string name="settings_default_browser">Default browser</string>
+    <string name="settings_default_browser_is_default">Qi is your default browser</string>
+    <string name="settings_default_browser_tap">Tap to set Qi as default</string>
+    <string name="settings_search_suggestions">Search suggestions</string>
+    <string name="settings_search_suggestions_desc">Show live suggestions in normal tabs</string>
+    <string name="settings_incognito_lock">Lock incognito tabs when leaving Qi</string>
+    <string name="settings_incognito_lock_desc">Require biometrics or screen lock to reopen</string>
+    <string name="settings_incognito_lock_unavailable">Set a device screen lock first</string>
+    <string name="settings_filter_presets">Recommended lists</string>
+    <string name="settings_filter_preset_added">Added</string>
+    <string name="settings_clear_stat_items">(%1$d)</string>
+    <string name="settings_clear_stat_cache">(%1$s)</string>
 </resources>

@@ -102,7 +102,7 @@ interface ProxyRepository {
     suspend fun updateSubscription(sub: ProxySubscription)
     suspend fun recordSubscriptionRefresh(id: Long, attemptAt: Long, updatedAt: Long?)
     suspend fun deleteSubscription(id: Long)
-    suspend fun replaceSubscriptionNodes(subscriptionId: Long, nodes: List<ProxyNode>)
+    suspend fun replaceSubscriptionNodes(subscriptionId: Long, nodes: List<ProxyNode>): Boolean
     suspend fun addNode(node: ProxyNode): Long
     suspend fun addNodes(nodes: List<ProxyNode>)
     suspend fun updateNodeLatency(id: Long, latencyMs: Int?)
@@ -145,7 +145,7 @@ class DefaultProxyRepository @Inject constructor(
         dao.deleteSubscriptionWithNodes(id)
     }
 
-    override suspend fun replaceSubscriptionNodes(subscriptionId: Long, nodes: List<ProxyNode>) =
+    override suspend fun replaceSubscriptionNodes(subscriptionId: Long, nodes: List<ProxyNode>): Boolean =
         withContext(ioDispatcher) {
             dao.replaceSubscriptionNodes(
                 subscriptionId,

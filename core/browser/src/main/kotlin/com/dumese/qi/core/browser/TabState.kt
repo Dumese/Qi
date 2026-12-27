@@ -37,6 +37,7 @@ data class TabState(
     val isCrashed: Boolean = false,
     val sslErrorUrl: String? = null,
     val sslErrorMessage: String? = null,
+    val sslErrorFingerprint: String? = null,
     val loadErrorUrl: String? = null,
     val loadErrorMessage: String? = null,
     val isIncognito: Boolean = false,
@@ -67,6 +68,12 @@ data class RecentlyClosedTab(
     val url: String,
     val title: String,
     val closedAt: Long,
+)
+
+data class BlockedRequestInfo(
+    val url: String,
+    val host: String,
+    val timestamp: Long = System.currentTimeMillis(),
 )
 
 class CustomViewState(
@@ -110,6 +117,7 @@ sealed interface BrowserRequest {
         val appLabel: String,
         val host: String = "",
         val allowRemember: Boolean = true,
+        val isIncognito: Boolean = false,
     ) : BrowserRequest
 
     data class LongPress(
@@ -128,6 +136,7 @@ sealed interface BrowserRequest {
         val origin: String,
         val resources: List<String>,
         val request: PermissionRequest,
+        val isIncognito: Boolean = false,
     ) : BrowserRequest
 
     data class Geolocation(

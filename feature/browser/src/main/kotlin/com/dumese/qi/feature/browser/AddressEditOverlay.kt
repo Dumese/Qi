@@ -28,17 +28,15 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
-import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -47,6 +45,7 @@ import androidx.compose.material.icons.rounded.NorthWest
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Tab
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -115,6 +114,7 @@ internal fun AddressEditOverlay(
     onQueryChanged: (String) -> Unit,
     onDeleteHistorySuggestion: (id: Long, currentQuery: String) -> Unit,
     onSelectSearchEngine: (SearchEngine) -> Unit,
+    onSelectOpenTab: (String) -> Unit = {},
     onSubmit: (String) -> Unit,
     onCopyCurrentUrl: () -> Unit,
     onShareCurrentUrl: () -> Unit,
@@ -144,6 +144,7 @@ internal fun AddressEditOverlay(
     var showEngineMenu by remember { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
+    val motionScheme = MaterialTheme.motionScheme
 
     LaunchedEffect(visible) {
         if (visible) {
@@ -151,13 +152,13 @@ internal fun AddressEditOverlay(
             withFrameNanos { }
             glide.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                animationSpec = motionScheme.defaultSpatialSpec(),
             )
             focusRequester.requestFocus()
         } else if (isMounted) {
             glide.animateTo(
                 targetValue = 0f,
-                animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
+                animationSpec = tween(durationMillis = 170, easing = FastOutSlowInEasing),
             )
             isMounted = false
         }
@@ -270,9 +271,11 @@ internal fun AddressEditOverlay(
                             minWidth = 176.dp,
                         ) {
                             searchEngines.forEach { engine ->
+                                val isCurrent = engine.id == activeSearchEngine.id
                                 ChromePopupMenuItem(
                                     text = engine.name,
-                                    tint = if (engine.id == activeSearchEngine.id) {
+                                    leadingIcon = if (isCurrent) Icons.Rounded.Check else null,
+                                    tint = if (isCurrent) {
                                         MaterialTheme.colorScheme.primary
                                     } else {
                                         MaterialTheme.colorScheme.onSurface
@@ -297,32 +300,34 @@ internal fun AddressEditOverlay(
                                 maxLines = 1,
                             )
                         }
-                        BasicTextField(
-                            value = fieldValue,
-                            onValueChange = {
-                                fieldValue = it
-                                onQueryChanged(it.text)
-                            },
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                color = MaterialTheme.colorScheme.onSurface,
-                            ),
-                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                            keyboardOptions = KeyboardOptions(
-                                imeAction = ImeAction.Go,
-                                keyboardType = KeyboardType.Uri,
-                            ),
-                            keyboardActions = KeyboardActions(
-                                onGo = {
-                                    if (fieldValue.text.isNotBlank()) {
-                                        onSubmit(fieldValue.text)
-                                    }
+                        IncognitoImeScope(isIncognito = isIncognito) {
+                            BasicTextField(
+                                value = fieldValue,
+                                onValueChange = {
+                                    fieldValue = it
+                                    onQueryChanged(it.text)
                                 },
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .focusRequester(focusRequester),
-                        )
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                ),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                keyboardOptions = KeyboardOptions(
+                                    imeAction = ImeAction.Go,
+                                    keyboardType = KeyboardType.Uri,
+                                ),
+                                keyboardActions = KeyboardActions(
+                                    onGo = {
+                                        if (fieldValue.text.isNotBlank()) {
+                                            onSubmit(fieldValue.text)
+                                        }
+                                    },
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(focusRequester),
+                            )
+                        }
                     }
                     if (fieldValue.text.isNotEmpty()) {
                         IconButton(
@@ -410,7 +415,11 @@ internal fun AddressEditOverlay(
                                 color = MaterialTheme.colorScheme.primary,
                             )
                             Text(
-                                text = clipboardUrl,
+                                text = if (isIncognito) {
+                                    stringResource(R.string.browser_incognito_clipboard_hidden)
+                                } else {
+                                    clipboardUrl
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -456,16 +465,26 @@ internal fun AddressEditOverlay(
                             item = item,
                             query = trimmedQuery,
                             isIncognito = isIncognito,
-                            onClick = { onSubmit(item.url) },
+                            onClick = {
+                                when (item) {
+                                    is AddressSuggestion.OpenTabItem -> onSelectOpenTab(item.tabId)
+                                    is AddressSuggestion.RemoteSearchItem -> onSubmit(item.query)
+                                    else -> onSubmit(item.url)
+                                }
+                            },
                             onLongClick = if (item is AddressSuggestion.HistoryItem && item.id > 0L) {
                                 { deleteCandidate = item }
                             } else null,
                             onFill = {
+                                val fillText = when (item) {
+                                    is AddressSuggestion.RemoteSearchItem -> item.query
+                                    else -> item.url
+                                }
                                 fieldValue = TextFieldValue(
-                                    text = item.url,
-                                    selection = TextRange(item.url.length),
+                                    text = fillText,
+                                    selection = TextRange(fillText.length),
                                 )
-                                onQueryChanged(item.url)
+                                onQueryChanged(fillText)
                             },
                             modifier = Modifier.animateItem(),
                         )
@@ -639,14 +658,14 @@ private fun DirectActionRow(
         onClick = onClick,
         leading = {
             QiSiteAvatar(
-                url = if (isUrl) (resolved as ResolvedInput.Url).url else "",
+                url = if (isUrl) resolved.url else "",
                 fallbackIcon = if (isUrl) Icons.Rounded.Public else Icons.Rounded.Search,
             )
         },
     ) {
         Text(
             text = if (isUrl) {
-                (resolved as ResolvedInput.Url).url
+                resolved.url
             } else {
                 query
             },
@@ -697,11 +716,13 @@ private fun SuggestionItemRow(
         onLongClick = onLongClick,
         leading = {
             QiSiteAvatar(
-                url = item.url,
+                url = if (item is AddressSuggestion.RemoteSearchItem) "" else item.url,
                 isIncognito = isIncognito,
                 fallbackIcon = when (item) {
                     is AddressSuggestion.BookmarkItem -> Icons.Rounded.Bookmark
                     is AddressSuggestion.HistoryItem -> Icons.Rounded.History
+                    is AddressSuggestion.OpenTabItem -> Icons.Rounded.Tab
+                    is AddressSuggestion.RemoteSearchItem -> Icons.Rounded.Search
                 },
             )
         },
@@ -723,13 +744,27 @@ private fun SuggestionItemRow(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        Text(
-            text = urlText,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        when (item) {
+            is AddressSuggestion.OpenTabItem -> {
+                Text(
+                    text = "${stringResource(R.string.browser_switch_to_open_tab)} · ${UrlResolver.displayUrl(item.url)}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            is AddressSuggestion.RemoteSearchItem -> Unit
+            else -> {
+                Text(
+                    text = urlText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
 

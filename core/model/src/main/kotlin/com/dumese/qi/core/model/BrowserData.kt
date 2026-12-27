@@ -80,4 +80,18 @@ sealed interface AddressSuggestion {
         override val url: String,
         val id: Long = 0L,
     ) : AddressSuggestion
+
+    data class OpenTabItem(
+        override val key: String,
+        override val title: String,
+        override val url: String,
+        val tabId: String,
+    ) : AddressSuggestion
+
+    data class RemoteSearchItem(
+        override val key: String,
+        override val title: String,
+        override val url: String = "",
+        val query: String,
+    ) : AddressSuggestion
 }

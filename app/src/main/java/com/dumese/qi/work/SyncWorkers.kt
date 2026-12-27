@@ -19,6 +19,7 @@ import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.net.Proxy
 import java.util.concurrent.TimeUnit
 
 @EntryPoint
@@ -74,7 +75,12 @@ class ProxySubscriptionUpdateWorker(
                 val intervalMs = sub.updateIntervalHours.coerceAtLeast(1) * 3_600_000L
                 val lastActivityAt = maxOf(sub.lastUpdatedAt, sub.lastAttemptAt)
                 if (now - lastActivityAt < intervalMs) return@forEach
-                val client = if (sub.updateViaProxy) deps.okHttpClient() else OkHttpClient()
+                val client = if (sub.updateViaProxy) {
+                    deps.okHttpClient()
+                } else {
+                    // 复用共享连接池与超时配置，仅显式绕过代理
+                    deps.okHttpClient().newBuilder().proxy(Proxy.NO_PROXY).build()
+                }
                 var updatedAt: Long? = null
                 runCatching {
                     client.newCall(Request.Builder().url(sub.url).build()).execute().use { resp ->

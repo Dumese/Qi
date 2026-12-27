@@ -78,10 +78,15 @@ internal class TabScriptCoordinator(
         }
     }
 
-    fun applyCosmeticScriptForUrl(tabId: String, webView: WebView, url: String) {
+    fun applyCosmeticScriptForUrl(
+        tabId: String,
+        webView: WebView,
+        url: String,
+        isIncognito: Boolean = false,
+    ) {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
         cosmeticScriptHandlers.remove(tabId)?.remove()
-        val css = adBlockEngine.getCosmeticCss(url)
+        val css = adBlockEngine.getCosmeticCss(url, isIncognito = isIncognito)
         if (css.isBlank()) return
         val escaped = css.replace("\\", "\\\\").replace("'", "\\'")
         val js = "(function(){function inject(){if(document.getElementById('__qi_ab_css'))return;var s=document.createElement('style');s.id='__qi_ab_css';s.textContent='$escaped';(document.head||document.documentElement).appendChild(s);}if(document.head||document.documentElement){inject();}else{document.addEventListener('DOMContentLoaded',inject);}})();"

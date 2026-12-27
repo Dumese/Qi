@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">Qi</string>
+    <string name="shortcut_new_tab">新增分頁</string>
+    <string name="shortcut_new_incognito">新增無痕分頁</string>
+    <string name="shortcut_search">快速搜尋</string>
+    <string name="incognito_notif_channel">無痕工作階段提醒</string>
+    <string name="incognito_notif_title">關閉所有無痕分頁</string>
+    <plurals name="incognito_notif_text">
+        <item quantity="other">已開啟 %1$d 個無痕分頁 · 點按一鍵關閉並清除資料</item>
+    </plurals>
+    <string name="incognito_lock_title">無痕分頁已鎖定</string>
+    <string name="incognito_lock_desc">離開 Qi 後已自動鎖定，驗證身分後即可繼續檢視無痕分頁。</string>
+    <string name="incognito_lock_unlock">解鎖無痕分頁</string>
+    <string name="incognito_lock_switch_normal">檢視一般分頁</string>
+    <string name="incognito_lock_prompt_title">解鎖 Qi 無痕模式</string>
+    <string name="incognito_lock_prompt_subtitle">請驗證生物辨識或裝置鎖定密碼</string>
+</resources>

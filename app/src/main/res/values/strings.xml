@@ -1,3 +1,18 @@
 <resources>
     <string name="app_name">Qi</string>
+    <string name="shortcut_new_tab">New tab</string>
+    <string name="shortcut_new_incognito">New incognito tab</string>
+    <string name="shortcut_search">Search</string>
+    <string name="incognito_notif_channel">Incognito sessions</string>
+    <string name="incognito_notif_title">Close all incognito tabs</string>
+    <plurals name="incognito_notif_text">
+        <item quantity="one">%1$d incognito tab open · Tap to close and clear data</item>
+        <item quantity="other">%1$d incognito tabs open · Tap to close and clear data</item>
+    </plurals>
+    <string name="incognito_lock_title">Incognito tabs locked</string>
+    <string name="incognito_lock_desc">Verify your identity to view open incognito tabs.</string>
+    <string name="incognito_lock_unlock">Unlock incognito</string>
+    <string name="incognito_lock_switch_normal">See normal tabs</string>
+    <string name="incognito_lock_prompt_title">Unlock Qi incognito</string>
+    <string name="incognito_lock_prompt_subtitle">Confirm screen lock or biometrics</string>
 </resources>

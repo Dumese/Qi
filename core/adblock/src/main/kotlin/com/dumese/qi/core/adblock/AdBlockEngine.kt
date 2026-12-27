@@ -27,11 +27,24 @@ interface AdBlockEngine {
     fun setEnabled(value: Boolean)
     fun setTrackingProtectionEnabled(value: Boolean)
     fun setSiteWhitelisted(host: String, whitelisted: Boolean)
+    fun setIncognitoSiteWhitelisted(host: String, whitelisted: Boolean)
     fun clearSiteWhitelist()
-    fun isSiteWhitelisted(host: String): Boolean
-    fun shouldBlock(url: String, pageUrl: String, resourceType: AdResourceType = AdResourceType.Other): Boolean
-    fun cleanTrackingParams(url: String, pageHost: String): String
-    fun getCosmeticCss(pageUrl: String): String
+    fun clearIncognitoSessionState()
+    fun isSiteWhitelisted(host: String, isIncognito: Boolean = false): Boolean
+    fun allowRequestHost(host: String, isIncognito: Boolean = false)
+    fun isRequestHostAllowed(host: String, isIncognito: Boolean = false): Boolean
+    fun shouldBlock(
+        url: String,
+        pageUrl: String,
+        resourceType: AdResourceType = AdResourceType.Other,
+        isIncognito: Boolean = false,
+    ): Boolean
+    fun cleanTrackingParams(
+        url: String,
+        pageHost: String,
+        isIncognito: Boolean = false,
+    ): String
+    fun getCosmeticCss(pageUrl: String, isIncognito: Boolean = false): String
     suspend fun reloadRules(rawLines: Iterable<String>)
 }
 
@@ -44,6 +57,9 @@ class DefaultAdBlockEngine @Inject constructor(
     private var engine: FilterEngine = FilterEngine(BuiltInAdRules.DEFAULT_RULES)
 
     private val whitelistedHosts = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val incognitoWhitelistedHosts = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val allowedRequestHosts = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val incognitoAllowedRequestHosts = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val engineMutex = Mutex()
     private val engineScope = CoroutineScope(SupervisorJob() + defaultDispatcher)
     private val bundledAssetRules = CompletableDeferred<List<String>>()
@@ -108,37 +124,72 @@ class DefaultAdBlockEngine @Inject constructor(
         if (whitelisted) whitelistedHosts.add(h) else whitelistedHosts.remove(h)
     }
 
+    override fun setIncognitoSiteWhitelisted(host: String, whitelisted: Boolean) {
+        val h = normalizeHost(host)
+        if (h.isEmpty()) return
+        if (whitelisted) incognitoWhitelistedHosts.add(h) else incognitoWhitelistedHosts.remove(h)
+    }
+
     override fun clearSiteWhitelist() {
         whitelistedHosts.clear()
     }
 
-    override fun isSiteWhitelisted(host: String): Boolean {
+    override fun clearIncognitoSessionState() {
+        incognitoWhitelistedHosts.clear()
+        incognitoAllowedRequestHosts.clear()
+    }
+
+    override fun isSiteWhitelisted(host: String, isIncognito: Boolean): Boolean {
         val h = normalizeHost(host)
-        return h.isNotEmpty() && h in whitelistedHosts
+        if (h.isEmpty()) return false
+        return if (isIncognito) h in incognitoWhitelistedHosts else h in whitelistedHosts
+    }
+
+    override fun allowRequestHost(host: String, isIncognito: Boolean) {
+        val h = normalizeHost(host)
+        if (h.isEmpty()) return
+        if (isIncognito) {
+            incognitoAllowedRequestHosts.add(h)
+        } else {
+            allowedRequestHosts.add(h)
+        }
+    }
+
+    override fun isRequestHostAllowed(host: String, isIncognito: Boolean): Boolean {
+        val h = normalizeHost(host)
+        if (h.isEmpty()) return false
+        return if (isIncognito) h in incognitoAllowedRequestHosts else h in allowedRequestHosts
     }
 
     override fun shouldBlock(
         url: String,
         pageUrl: String,
         resourceType: AdResourceType,
+        isIncognito: Boolean,
     ): Boolean {
         if (!_enabled.value) return false
         val pageHost = extractNormalizedHost(pageUrl)
-        if (pageHost.isNotEmpty() && pageHost in whitelistedHosts) return false
+        if (pageHost.isNotEmpty() && isSiteWhitelisted(pageHost, isIncognito)) return false
+        val reqHost = extractNormalizedHost(url)
+        if (reqHost.isNotEmpty() && isRequestHostAllowed(reqHost, isIncognito)) return false
         return engine.shouldBlock(url, pageUrl, resourceType)
     }
 
-    override fun cleanTrackingParams(url: String, pageHost: String): String {
+    override fun cleanTrackingParams(
+        url: String,
+        pageHost: String,
+        isIncognito: Boolean,
+    ): String {
         if (!_trackingProtectionEnabled.value) return url
         val normalized = normalizeHost(pageHost)
-        if (normalized.isNotEmpty() && normalized in whitelistedHosts) return url
+        if (normalized.isNotEmpty() && isSiteWhitelisted(normalized, isIncognito)) return url
         return TrackingParamCleaner.clean(url)
     }
 
-    override fun getCosmeticCss(pageUrl: String): String {
+    override fun getCosmeticCss(pageUrl: String, isIncognito: Boolean): String {
         if (!_enabled.value) return ""
         val pageHost = extractNormalizedHost(pageUrl)
-        if (pageHost.isNotEmpty() && pageHost in whitelistedHosts) return ""
+        if (pageHost.isNotEmpty() && isSiteWhitelisted(pageHost, isIncognito)) return ""
         return engine.buildCosmeticCss(pageUrl)
     }
 

@@ -15,6 +15,7 @@ import javax.inject.Singleton
 
 interface HistoryRepository {
     fun observeRecent(limit: Int = Int.MAX_VALUE): Flow<List<HistoryEntry>>
+    suspend fun count(): Int
     suspend fun search(query: String, limit: Int = 20): List<HistoryEntry>
     suspend fun recordVisit(url: String, title: String)
     suspend fun restore(entry: HistoryEntry): Long
@@ -30,6 +31,10 @@ class DefaultHistoryRepository @Inject constructor(
 
     override fun observeRecent(limit: Int): Flow<List<HistoryEntry>> =
         historyDao.observeRecent(limit).map { list -> list.map { it.toDomain() } }
+
+    override suspend fun count(): Int = withContext(ioDispatcher) {
+        historyDao.count()
+    }
 
     override suspend fun search(query: String, limit: Int): List<HistoryEntry> =
         withContext(ioDispatcher) {

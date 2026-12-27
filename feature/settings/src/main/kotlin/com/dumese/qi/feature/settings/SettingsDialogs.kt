@@ -2,6 +2,7 @@ package com.dumese.qi.feature.settings
 
 import android.content.Context
 import android.content.Intent
+import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,11 +26,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -166,12 +167,20 @@ internal fun AddSearchEngineDialog(
     }
 }
 
+internal data class BrowsingStorageStats(
+    val historyCount: Int = 0,
+    val downloadCount: Int = 0,
+    val cacheBytes: Long = 0L,
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ClearBrowsingDataDialog(
+    storageStats: BrowsingStorageStats? = null,
     onConfirm: (ClearTimeRange, Boolean, Boolean, Boolean, Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     var selectedRange by remember { mutableStateOf(ClearTimeRange.All) }
     var clearHistory by remember { mutableStateOf(true) }
     var clearCookies by remember { mutableStateOf(false) }
@@ -211,8 +220,20 @@ internal fun ClearBrowsingDataDialog(
                 }
             }
             HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+            val historySuffix = storageStats?.let {
+                " " + stringResource(R.string.settings_clear_stat_items, it.historyCount)
+            }.orEmpty()
+            val cacheSuffix = storageStats?.let {
+                " " + stringResource(
+                    R.string.settings_clear_stat_cache,
+                    Formatter.formatShortFileSize(context, it.cacheBytes),
+                )
+            }.orEmpty()
+            val downloadSuffix = storageStats?.let {
+                " " + stringResource(R.string.settings_clear_stat_items, it.downloadCount)
+            }.orEmpty()
             AccessibleCheckboxRow(
-                label = stringResource(R.string.settings_clear_history),
+                label = stringResource(R.string.settings_clear_history) + historySuffix,
                 checked = clearHistory,
                 onCheckedChange = { clearHistory = it },
             )
@@ -222,12 +243,12 @@ internal fun ClearBrowsingDataDialog(
                 onCheckedChange = { clearCookies = it },
             )
             AccessibleCheckboxRow(
-                label = stringResource(R.string.settings_clear_cache),
+                label = stringResource(R.string.settings_clear_cache) + cacheSuffix,
                 checked = clearCache,
                 onCheckedChange = { clearCache = it },
             )
             AccessibleCheckboxRow(
-                label = stringResource(R.string.settings_clear_downloads),
+                label = stringResource(R.string.settings_clear_downloads) + downloadSuffix,
                 checked = clearDownloads,
                 onCheckedChange = { clearDownloads = it },
             )
@@ -441,7 +462,14 @@ internal fun TextZoomDialog(
     onConfirm: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var zoom by remember { mutableIntStateOf(initialZoom.coerceIn(50, 200)) }
+    val sliderState = remember(initialZoom) {
+        SliderState(
+            value = initialZoom.coerceIn(50, 200).toFloat(),
+            steps = 14,
+            trackRange = 50f..200f,
+        )
+    }
+    val zoom = ((sliderState.value / 10f).roundToInt() * 10).coerceIn(50, 200)
     QiModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
@@ -464,10 +492,8 @@ internal fun TextZoomDialog(
                 modifier = Modifier.padding(top = 4.dp),
             )
             Slider(
-                value = zoom.toFloat(),
-                onValueChange = { raw -> zoom = (raw / 10f).roundToInt() * 10 },
-                valueRange = 50f..200f,
-                steps = 14,
+                state = sliderState,
+                onValueChange = { raw -> sliderState.value = ((raw / 10f).roundToInt() * 10).toFloat() },
             )
             Text(
                 text = stringResource(R.string.settings_text_zoom_preview),
@@ -478,7 +504,7 @@ internal fun TextZoomDialog(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             TextButton(
-                onClick = { zoom = 100 },
+                onClick = { sliderState.value = 100f },
                 enabled = zoom != 100,
             ) {
                 Text(stringResource(R.string.settings_text_zoom_reset))
