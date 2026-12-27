@@ -84,6 +84,11 @@ import com.dumese.qi.core.location.CoordinateParser
 import com.dumese.qi.core.location.LatLng as QiLatLng
 import com.dumese.qi.core.location.PlaceSearchResult
 import com.dumese.qi.core.location.TiandituApi
+import com.dumese.qi.core.designsystem.theme.QiShapes
+import com.dumese.qi.core.designsystem.theme.qiElevatedOverlay
+import com.dumese.qi.core.designsystem.theme.qiListBackdrop
+import com.dumese.qi.core.designsystem.theme.tabularNumbers
+import com.dumese.qi.core.ui.component.QiTopAppBar
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
@@ -328,26 +333,20 @@ internal fun MapPickerRoute(
 
     if (apiKey.isBlank()) {
         Scaffold(
+            containerColor = MaterialTheme.qiListBackdrop,
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(horizontal = 8.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(R.string.location_back),
-                        )
-                    }
-                    Text(
-                        text = stringResource(R.string.location_title),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                }
+                QiTopAppBar(
+                    title = { Text(stringResource(R.string.location_title)) },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = stringResource(R.string.location_back),
+                            )
+                        }
+                    },
+                )
             },
         ) { innerPadding ->
             Column(
@@ -440,6 +439,8 @@ internal fun MapPickerRoute(
                     if (mapRef == null) {
                         mv.getMapAsync { map ->
                             mapRef = map
+                            map.uiSettings.setLogoEnabled(false)
+                            map.uiSettings.setAttributionEnabled(false)
                             val styleJson = buildTiandituStyleJson(apiKey, satellite, isEnglishLabels)
                             map.setStyle(Style.Builder().fromJson(styleJson))
                             map.cameraPosition = CameraPosition.Builder()
@@ -474,7 +475,7 @@ internal fun MapPickerRoute(
                     .size(40.dp),
             )
 
-            // Top search bar
+            // Top search bar + separated layer toggle
             Column(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -482,79 +483,91 @@ internal fun MapPickerRoute(
                     .statusBarsPadding()
                     .padding(horizontal = 12.dp, vertical = 10.dp),
             ) {
-                Surface(
-                    shape = RoundedCornerShape(28.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    tonalElevation = 4.dp,
+                Row(
                     modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 4.dp),
+                    Surface(
+                        shape = QiShapes.Sheet,
+                        color = MaterialTheme.qiElevatedOverlay,
+                        tonalElevation = 3.dp,
+                        shadowElevation = 2.dp,
+                        modifier = Modifier.weight(1f),
                     ) {
-                        IconButton(onClick = onBack) {
-                            Icon(
-                                Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = stringResource(R.string.location_back),
-                            )
-                        }
-                        TextField(
-                            value = searchQuery,
-                            onValueChange = { q ->
-                                searchQuery = q
-                                val bounds = mapRef?.projection?.visibleRegion?.latLngBounds
-                                val boundStr = if (bounds != null) {
-                                    "${bounds.longitudeWest},${bounds.latitudeSouth},${bounds.longitudeEast},${bounds.latitudeNorth}"
-                                } else {
-                                    "-180,-90,180,90"
-                                }
-                                viewModel.search(q, apiKey, boundStr)
-                            },
-                            placeholder = {
-                                Text(
-                                    stringResource(R.string.location_coords_hint),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            },
-                            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                            singleLine = true,
-                            colors = TextFieldDefaults.colors(
-                                focusedContainerColor = Color.Transparent,
-                                unfocusedContainerColor = Color.Transparent,
-                                focusedIndicatorColor = Color.Transparent,
-                                unfocusedIndicatorColor = Color.Transparent,
-                            ),
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(
-                                onClick = {
-                                    searchQuery = ""
-                                    viewModel.clearResults()
-                                },
-                            ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                        ) {
+                            IconButton(onClick = onBack) {
                                 Icon(
-                                    Icons.Rounded.Close,
-                                    contentDescription = stringResource(R.string.location_clear_search),
+                                    Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = stringResource(R.string.location_back),
                                 )
                             }
-                        }
-                        FilledTonalIconButton(onClick = { satellite = !satellite }) {
-                            Icon(
-                                Icons.Rounded.Layers,
-                                contentDescription = stringResource(R.string.location_toggle_layer),
+                            TextField(
+                                value = searchQuery,
+                                onValueChange = { q ->
+                                    searchQuery = q
+                                    val bounds = mapRef?.projection?.visibleRegion?.latLngBounds
+                                    val boundStr = if (bounds != null) {
+                                        "${bounds.longitudeWest},${bounds.latitudeSouth},${bounds.longitudeEast},${bounds.latitudeNorth}"
+                                    } else {
+                                        "-180,-90,180,90"
+                                    }
+                                    viewModel.search(q, apiKey, boundStr)
+                                },
+                                placeholder = {
+                                    Text(
+                                        stringResource(R.string.location_coords_hint),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                                singleLine = true,
+                                colors = TextFieldDefaults.colors(
+                                    focusedContainerColor = Color.Transparent,
+                                    unfocusedContainerColor = Color.Transparent,
+                                    focusedIndicatorColor = Color.Transparent,
+                                    unfocusedIndicatorColor = Color.Transparent,
+                                ),
+                                modifier = Modifier.weight(1f),
                             )
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(
+                                    onClick = {
+                                        searchQuery = ""
+                                        viewModel.clearResults()
+                                    },
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Close,
+                                        contentDescription = stringResource(R.string.location_clear_search),
+                                    )
+                                }
+                            }
                         }
+                    }
+                    FilledTonalIconButton(
+                        onClick = { satellite = !satellite },
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            Icons.Rounded.Layers,
+                            contentDescription = stringResource(R.string.location_toggle_layer),
+                            modifier = Modifier.size(24.dp),
+                        )
                     }
                 }
 
                 if (searchResults.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(6.dp))
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        tonalElevation = 4.dp,
+                        shape = QiShapes.Card,
+                        color = MaterialTheme.qiElevatedOverlay,
+                        tonalElevation = 3.dp,
+                        shadowElevation = 2.dp,
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(max = 260.dp),
@@ -564,6 +577,7 @@ internal fun MapPickerRoute(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .animateItem()
                                         .clickable {
                                             centerLat = item.latitude
                                             centerLng = item.longitude
@@ -590,16 +604,19 @@ internal fun MapPickerRoute(
                                         )
                                     }
                                 }
-                                HorizontalDivider()
+                                HorizontalDivider(
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                )
                             }
                         }
                     }
                 } else if (searchEmpty && searchQuery.isNotBlank()) {
                     Spacer(modifier = Modifier.height(6.dp))
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        tonalElevation = 4.dp,
+                        shape = QiShapes.Card,
+                        color = MaterialTheme.qiElevatedOverlay,
+                        tonalElevation = 3.dp,
+                        shadowElevation = 2.dp,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
@@ -614,9 +631,10 @@ internal fun MapPickerRoute(
 
             // Bottom coordinate card
             Surface(
-                shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                tonalElevation = 6.dp,
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                color = MaterialTheme.qiElevatedOverlay,
+                tonalElevation = 3.dp,
+                shadowElevation = 4.dp,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
@@ -630,15 +648,20 @@ internal fun MapPickerRoute(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = addressText.ifBlank { "© 天地图 · MapLibre" },
+                        text = addressText.ifBlank { stringResource(R.string.location_map_pick_hint) },
                         style = MaterialTheme.typography.titleSmall,
+                        color = if (addressText.isBlank()) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                     val coordText = "%.6f, %.6f (WGS-84)".format(centerLat, centerLng)
                     Text(
                         text = coordText,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodySmall.tabularNumbers(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.clickable {
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager

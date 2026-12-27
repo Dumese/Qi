@@ -20,6 +20,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,8 +31,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -91,14 +93,20 @@ import com.dumese.qi.core.browser.SecurityState
 import com.dumese.qi.core.browser.TabState
 import com.dumese.qi.core.common.url.UrlResolver
 import com.dumese.qi.core.designsystem.component.QiLogo
-import com.dumese.qi.core.designsystem.theme.QiAddressBarPillLight
-import com.dumese.qi.core.designsystem.theme.QiStatusAmber
-import com.dumese.qi.core.designsystem.theme.QiStatusGreen
+import com.dumese.qi.core.designsystem.theme.QiShapes
+import com.dumese.qi.core.designsystem.theme.isQiDarkAppearance
+import com.dumese.qi.core.designsystem.theme.qiBrowserBarDefault
+import com.dumese.qi.core.designsystem.theme.qiCardContainer
+import com.dumese.qi.core.designsystem.theme.qiElevatedOverlay
+import com.dumese.qi.core.designsystem.theme.qiPillContainer
+import com.dumese.qi.core.designsystem.theme.qiStatusColors
+import com.dumese.qi.core.designsystem.theme.tabularNumbers
 import com.dumese.qi.core.model.ProxyRuntimeState
 import com.dumese.qi.core.proxy.ProxyStatus
 import com.dumese.qi.core.ui.component.ChromePopupMenu
 import com.dumese.qi.core.ui.component.ChromePopupMenuItem
-import com.dumese.qi.core.ui.component.SiteFavicon
+import com.dumese.qi.core.ui.component.QiSiteAvatar
+import com.dumese.qi.core.ui.component.QiSiteAvatarStyle
 import kotlin.math.abs
 import kotlinx.coroutines.launch
 
@@ -149,175 +157,192 @@ internal fun NewTabPage(
     onRemoveShortcut: (String) -> Unit = {},
     onSearchBoxPositioned: (topPx: Float) -> Unit = {},
 ) {
-    Column(
+    val darkAppearance = isQiDarkAppearance()
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surface)
-            .padding(horizontal = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+            .background(MaterialTheme.colorScheme.surface),
     ) {
-        if (isIncognito) {
-            Icon(
-                imageVector = Icons.Rounded.VisibilityOff,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(56.dp),
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = stringResource(R.string.browser_incognito_title),
-                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = stringResource(R.string.browser_incognito_desc),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.widthIn(max = 420.dp),
-            )
-        } else {
-            QiLogo(
-                size = 64.dp,
-                contentDescription = "Qi",
-            )
-        }
-        Spacer(modifier = Modifier.height(32.dp))
-        Surface(
+        // 构图重心上移至屏幕高度约 19%，而非机械居中
+        val topBias = maxHeight * 0.19f
+        Column(
             modifier = Modifier
-                .widthIn(max = 600.dp)
                 .fillMaxWidth()
-                .height(52.dp)
-                .onGloballyPositioned { coords ->
-                    val top = coords.boundsInRoot().top
-                    if (top > 0f) onSearchBoxPositioned(top)
-                }
-                .clip(RoundedCornerShape(26.dp))
-                .clickable(onClick = onSearchClick),
-            shape = RoundedCornerShape(26.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 2.dp,
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 20.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
-                )
-                Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.height(topBias))
+            if (isIncognito) {
+                Box(
+                    modifier = Modifier
+                        .size(64.dp)
+                        .background(
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            shape = CircleShape,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.VisibilityOff,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(30.dp),
+                    )
+                }
+                Spacer(modifier = Modifier.height(16.dp))
                 Text(
-                    text = stringResource(R.string.browser_address_hint),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    text = stringResource(R.string.browser_incognito_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
                 )
+                Spacer(modifier = Modifier.height(16.dp))
+                Surface(
+                    shape = QiShapes.GroupOuter,
+                    color = MaterialTheme.qiCardContainer,
+                    modifier = Modifier
+                        .widthIn(max = 440.dp)
+                        .fillMaxWidth(),
+                ) {
+                    Text(
+                        text = stringResource(R.string.browser_incognito_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+                    )
+                }
+                Spacer(modifier = Modifier.height(28.dp))
+            } else {
+                QiLogo(
+                    size = 56.dp,
+                    contentDescription = "Qi",
+                )
+                Spacer(modifier = Modifier.height(28.dp))
             }
-        }
-        if (!isIncognito && topSites.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(28.dp))
-            Column(
+            Surface(
                 modifier = Modifier
-                    .widthIn(max = 600.dp)
-                    .fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                    .widthIn(max = 640.dp)
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .onGloballyPositioned { coords ->
+                        val top = coords.boundsInRoot().top
+                        if (top > 0f) onSearchBoxPositioned(top)
+                    }
+                    .clip(QiShapes.Pill)
+                    .clickable(onClick = onSearchClick),
+                shape = QiShapes.Pill,
+                color = MaterialTheme.qiPillContainer,
+                border = if (darkAppearance) {
+                    null
+                } else {
+                    androidx.compose.foundation.BorderStroke(
+                        0.5.dp,
+                        MaterialTheme.colorScheme.outlineVariant,
+                    )
+                },
             ) {
-                topSites.chunked(4).forEach { rowItems ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        rowItems.forEach { site ->
-                            var menuExpanded by remember(site.host) { mutableStateOf(false) }
-                            Box(
-                                modifier = Modifier.weight(1f),
-                                contentAlignment = Alignment.TopCenter,
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .combinedClickable(
-                                            onClick = { onShortcutClick(site.url) },
-                                            onLongClick = { menuExpanded = true },
-                                        )
-                                        .padding(vertical = 8.dp, horizontal = 4.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(
+                        text = stringResource(R.string.browser_address_hint),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (!isIncognito && topSites.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(28.dp))
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = 640.dp)
+                        .fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    topSites.chunked(4).forEach { rowItems ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            rowItems.forEach { site ->
+                                var menuExpanded by remember(site.host) { mutableStateOf(false) }
+                                Box(
+                                    modifier = Modifier.weight(1f),
+                                    contentAlignment = Alignment.TopCenter,
                                 ) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        modifier = Modifier.size(48.dp),
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            SiteFavicon(
-                                                url = site.url,
-                                                isIncognito = false,
-                                                modifier = Modifier.size(26.dp),
-                                                shape = CircleShape,
-                                                fallback = {
-                                                    Text(
-                                                        text = site.host.firstOrNull()?.uppercaseChar()?.toString() ?: "?",
-                                                        style = MaterialTheme.typography.titleMedium.copy(
-                                                            fontWeight = FontWeight.SemiBold,
-                                                        ),
-                                                        color = MaterialTheme.colorScheme.primary,
-                                                    )
-                                                },
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(QiShapes.Tile)
+                                            .combinedClickable(
+                                                onClick = { onShortcutClick(site.url) },
+                                                onLongClick = { menuExpanded = true },
                                             )
-                                        }
+                                            .padding(vertical = 8.dp, horizontal = 4.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                    ) {
+                                        QiSiteAvatar(
+                                            url = site.url,
+                                            style = QiSiteAvatarStyle.TopSite,
+                                        )
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        Text(
+                                            text = site.title.ifBlank { site.host },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            textAlign = TextAlign.Center,
+                                        )
                                     }
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    Text(
-                                        text = site.title.ifBlank { site.host },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        textAlign = TextAlign.Center,
-                                    )
-                                }
-                                ChromePopupMenu(
-                                    expanded = menuExpanded,
-                                    onDismissRequest = { menuExpanded = false },
-                                    minWidth = 176.dp,
-                                ) {
-                                    ChromePopupMenuItem(
-                                        text = stringResource(R.string.browser_open_in_new_tab),
-                                        leadingIcon = Icons.Rounded.Add,
-                                        onClick = {
-                                            menuExpanded = false
-                                            onShortcutNewTab(site.url)
-                                        },
-                                    )
-                                    ChromePopupMenuItem(
-                                        text = stringResource(R.string.browser_remove),
-                                        leadingIcon = Icons.Rounded.Delete,
-                                        tint = MaterialTheme.colorScheme.error,
-                                        onClick = {
-                                            menuExpanded = false
-                                            onRemoveShortcut(site.host)
-                                        },
-                                    )
+                                    ChromePopupMenu(
+                                        expanded = menuExpanded,
+                                        onDismissRequest = { menuExpanded = false },
+                                        minWidth = 176.dp,
+                                    ) {
+                                        ChromePopupMenuItem(
+                                            text = stringResource(R.string.browser_open_in_new_tab),
+                                            leadingIcon = Icons.Rounded.Add,
+                                            onClick = {
+                                                menuExpanded = false
+                                                onShortcutNewTab(site.url)
+                                            },
+                                        )
+                                        ChromePopupMenuItem(
+                                            text = stringResource(R.string.browser_remove),
+                                            leadingIcon = Icons.Rounded.Delete,
+                                            tint = MaterialTheme.colorScheme.error,
+                                            onClick = {
+                                                menuExpanded = false
+                                                onRemoveShortcut(site.host)
+                                            },
+                                        )
+                                    }
                                 }
                             }
-                        }
-                        repeat(4 - rowItems.size) {
-                            Spacer(modifier = Modifier.weight(1f))
+                            repeat(4 - rowItems.size) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
                         }
                     }
                 }
             }
+            Spacer(modifier = Modifier.height(72.dp))
         }
-        Spacer(modifier = Modifier.height(72.dp))
     }
 }
 
@@ -356,17 +381,23 @@ internal fun BrowserToolbar(
     val swipeTabThresholdPx = with(density) { 56.dp.toPx() }
     val swipeTabsThresholdPx = with(density) { 48.dp.toPx() }
 
-    val contentColor = if (isLightToolbar) MaterialTheme.colorScheme.onSurface else Color.White
-    val subtleContentColor = if (isLightToolbar) {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    } else {
-        Color.White.copy(alpha = 0.85f)
+    val darkAppearance = isQiDarkAppearance()
+    // 浅色工具栏在深色主题下仍必须使用深色前景色，防止落入深色 onSurface 造成白底白字
+    val contentColor = when {
+        !isLightToolbar -> Color.White
+        darkAppearance -> Color(0xFF1F242D)
+        else -> MaterialTheme.colorScheme.onSurface
     }
+    val subtleContentColor = when {
+        !isLightToolbar -> Color.White.copy(alpha = 0.85f)
+        darkAppearance -> Color(0xFF5F6673)
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val isDefaultBar = toolbarColor == MaterialTheme.qiBrowserBarDefault
     val pillColor = when {
-        tab.isNewTab -> MaterialTheme.colorScheme.surfaceContainerHighest
-        isLightToolbar && toolbarColor == Color.White -> QiAddressBarPillLight
-        isLightToolbar -> Color.Black.copy(alpha = 0.08f)
-        else -> Color.White.copy(alpha = 0.18f)
+        tab.isNewTab || isDefaultBar -> MaterialTheme.qiPillContainer
+        isLightToolbar -> Color.Black.copy(alpha = 0.07f)
+        else -> Color.White.copy(alpha = 0.16f)
     }
 
     val progressBarSlot: @Composable () -> Unit = {
@@ -523,9 +554,9 @@ internal fun BrowserToolbar(
                                     }
                                 }
                             }
-                            .clip(RoundedCornerShape(20.dp))
+                            .clip(CircleShape)
                             .clickable(onClick = onAddressClick),
-                        shape = RoundedCornerShape(20.dp),
+                        shape = CircleShape,
                         color = pillColor,
                     ) {
                         Row(
@@ -536,8 +567,8 @@ internal fun BrowserToolbar(
                         ) {
                             if (proxyStatus.runtimeState != ProxyRuntimeState.Stopped) {
                                 val dotColor = when (proxyStatus.runtimeState) {
-                                    ProxyRuntimeState.Running -> QiStatusGreen
-                                    ProxyRuntimeState.Starting -> QiStatusAmber
+                                    ProxyRuntimeState.Running -> MaterialTheme.qiStatusColors.success
+                                    ProxyRuntimeState.Starting -> MaterialTheme.qiStatusColors.warning
                                     ProxyRuntimeState.Error -> MaterialTheme.colorScheme.error
                                     ProxyRuntimeState.Stopped -> MaterialTheme.colorScheme.outline
                                 }
@@ -586,7 +617,9 @@ internal fun BrowserToolbar(
                             }
                             Text(
                                 text = displayText,
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontWeight = FontWeight.Medium,
+                                ),
                                 color = contentColor,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -621,24 +654,36 @@ internal fun BrowserToolbar(
                             .clickable(onClick = onSnifferClick),
                         contentAlignment = Alignment.Center,
                     ) {
+                        val usePrimaryAccent = isDefaultBar || isLightToolbar
                         Icon(
                             imageVector = Icons.Rounded.Movie,
                             contentDescription = stringResource(R.string.browser_sniffer),
-                            tint = if (isLightToolbar) MaterialTheme.colorScheme.primary else Color.White,
+                            tint = if (usePrimaryAccent) MaterialTheme.colorScheme.primary else Color.White,
                             modifier = Modifier.size(20.dp),
                         )
                         Surface(
-                            shape = CircleShape,
-                            color = if (isLightToolbar) MaterialTheme.colorScheme.primary else Color.White,
+                            shape = QiShapes.Favicon,
+                            color = if (usePrimaryAccent) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                Color.White
+                            },
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
-                                .padding(top = 4.dp, end = 2.dp),
+                                .padding(top = 3.dp, end = 1.dp),
                         ) {
                             Text(
                                 text = if (sniffedCount > 99) "99+" else sniffedCount.toString(),
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = if (isLightToolbar) MaterialTheme.colorScheme.onPrimary else toolbarColor,
-                                modifier = Modifier.padding(horizontal = 4.dp),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                                color = if (usePrimaryAccent) {
+                                    MaterialTheme.colorScheme.onPrimary
+                                } else {
+                                    toolbarColor
+                                },
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
                             )
                         }
                     }
@@ -661,13 +706,16 @@ internal fun BrowserToolbar(
                                 .border(
                                     width = 1.8.dp,
                                     color = contentColor,
-                                    shape = RoundedCornerShape(6.dp),
+                                    shape = QiShapes.Favicon,
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = tabCount.coerceAtMost(99).toString(),
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum",
+                                ),
                                 color = contentColor,
                             )
                         }
@@ -751,8 +799,8 @@ internal fun FindInPageBar(
     }
     Surface(
         modifier = modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        tonalElevation = 2.dp,
+        color = MaterialTheme.qiElevatedOverlay,
+        tonalElevation = 0.dp,
     ) {
         Row(
             modifier = Modifier
@@ -802,7 +850,7 @@ internal fun FindInPageBar(
                 }
                 Text(
                     text = countText,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelMedium.tabularNumbers(),
                     color = if (state.numberOfMatches > 0) {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     } else {
@@ -860,7 +908,7 @@ private fun SecurityIcon(
         SecurityState.Insecure -> Icon(
             imageVector = Icons.Rounded.Info,
             contentDescription = stringResource(R.string.browser_insecure),
-            tint = if (isLightToolbar) QiStatusAmber else Color.White,
+            tint = if (isLightToolbar) MaterialTheme.qiStatusColors.warning else Color.White,
             modifier = Modifier.size(16.dp),
         )
         SecurityState.Error -> Icon(

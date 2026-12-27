@@ -32,4 +32,7 @@
     <string name="location_toggle_layer">Toggle map layer</string>
     <string name="location_clear_search">Clear search</string>
     <string name="location_search_empty_hint">No results found. Overseas locations can be entered as coordinates.</string>
+    <string name="location_empty_desc">Save coordinates or pick a point on the map to spoof browser geolocation.</string>
+    <string name="location_more_options">More options</string>
+    <string name="location_map_pick_hint">Drag the map to choose a location</string>
 </resources>

@@ -12,7 +12,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,22 +28,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -60,10 +55,6 @@ import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -77,13 +68,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -92,15 +80,23 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
+import com.dumese.qi.core.common.url.UrlResolver
 import com.dumese.qi.core.data.repository.HistoryRepository
 import com.dumese.qi.core.model.ClearTimeRange
 import com.dumese.qi.core.model.HistoryEntry
+import com.dumese.qi.core.designsystem.theme.qiListBackdrop
+import com.dumese.qi.core.designsystem.theme.tabularNumbers
 import com.dumese.qi.core.ui.component.ChromePopupMenu
 import com.dumese.qi.core.ui.component.ChromePopupMenuItem
+import com.dumese.qi.core.ui.component.QiAlertDialog
 import com.dumese.qi.core.ui.component.QiEmptyState
-import com.dumese.qi.core.ui.component.SiteFavicon
+import com.dumese.qi.core.ui.component.QiListItemCard
+import com.dumese.qi.core.ui.component.QiSearchTopBar
+import com.dumese.qi.core.ui.component.QiSiteAvatar
+import com.dumese.qi.core.ui.component.QiTopAppBar
 import com.dumese.qi.core.ui.component.chromeCardPosition
 import com.dumese.qi.core.ui.component.chromeCardShape
+import com.dumese.qi.core.ui.component.qiMaxContentWidth
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
@@ -311,16 +307,17 @@ internal fun HistoryRoute(
         }
     }
 
-    val pageBackground = MaterialTheme.colorScheme.surfaceContainer
+    val pageBackground = MaterialTheme.qiListBackdrop
     Scaffold(
         containerColor = pageBackground,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = pageBackground,
-                    scrolledContainerColor = pageBackground,
-                ),
+            QiTopAppBar(
+                containerColor = if (inSelectionMode) {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                } else {
+                    pageBackground
+                },
                 title = {
                     if (inSelectionMode) {
                         Text(
@@ -335,22 +332,14 @@ internal fun HistoryRoute(
                             label = "history_search_title",
                         ) { searching ->
                             if (searching) {
-                                TextField(
+                                QiSearchTopBar(
                                     value = uiState.searchQuery,
                                     onValueChange = viewModel::updateSearchQuery,
-                                    placeholder = { Text(stringResource(R.string.history_search_hint)) },
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                    keyboardActions = KeyboardActions(onSearch = { keyboardController?.hide() }),
-                                    colors = TextFieldDefaults.colors(
-                                        focusedContainerColor = Color.Transparent,
-                                        unfocusedContainerColor = Color.Transparent,
-                                        focusedIndicatorColor = Color.Transparent,
-                                        unfocusedIndicatorColor = Color.Transparent,
-                                    ),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .focusRequester(searchFocusRequester),
+                                    placeholder = stringResource(R.string.history_search_hint),
+                                    clearContentDescription = stringResource(R.string.history_close_search),
+                                    onSearch = { keyboardController?.hide() },
+                                    onClose = viewModel::closeSearch,
+                                    focusRequester = searchFocusRequester,
                                 )
                             } else {
                                 Text(stringResource(R.string.history_title))
@@ -395,22 +384,7 @@ internal fun HistoryRoute(
                                 )
                             }
                         }
-                        uiState.isSearching -> {
-                            IconButton(
-                                onClick = {
-                                    if (uiState.searchQuery.isNotEmpty()) {
-                                        viewModel.updateSearchQuery("")
-                                    } else {
-                                        viewModel.closeSearch()
-                                    }
-                                },
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = stringResource(R.string.history_close_search),
-                                )
-                            }
-                        }
+                        uiState.isSearching -> Unit
                         else -> {
                             IconButton(onClick = viewModel::startSearch) {
                                 Icon(
@@ -448,13 +422,14 @@ internal fun HistoryRoute(
         } else {
             LazyColumn(
                 modifier = Modifier
+                    .qiMaxContentWidth()
                     .fillMaxSize()
-                    .padding(innerPadding)
+                    .padding(top = innerPadding.calculateTopPadding())
                     .imePadding(),
-                contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp),
+                contentPadding = PaddingValues(bottom = innerPadding.calculateBottomPadding() + 28.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                uiState.groups.forEach { group ->
+                uiState.groups.forEachIndexed { groupIndex, group ->
                     stickyHeader(key = group.key.toString()) {
                         val headerText = when (val key = group.key) {
                             HistoryDateGroupKey.Today -> stringResource(R.string.history_today)
@@ -468,7 +443,12 @@ internal fun HistoryRoute(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .background(pageBackground)
-                                .padding(start = 28.dp, end = 28.dp, top = 16.dp, bottom = 6.dp),
+                                .padding(
+                                    start = 28.dp,
+                                    end = 24.dp,
+                                    top = if (groupIndex == 0) 12.dp else 20.dp,
+                                    bottom = 8.dp,
+                                ),
                         )
                     }
                     itemsIndexed(items = group.entries, key = { _, e -> e.id }) { idx, entry ->
@@ -494,6 +474,7 @@ internal fun HistoryRoute(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
+                                        .padding(horizontal = 16.dp)
                                         .clip(shape)
                                         .background(MaterialTheme.colorScheme.errorContainer)
                                         .padding(end = 24.dp),
@@ -508,116 +489,84 @@ internal fun HistoryRoute(
                                 }
                             },
                             modifier = Modifier
-                                .animateItem()
-                                .padding(horizontal = 16.dp),
+                                .animateItem(),
                         ) {
                             Box {
-                                Surface(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(shape)
-                                        .combinedClickable(
-                                            onClick = {
-                                                if (inSelectionMode) {
-                                                    selectedIds = if (isSelected) selectedIds - entry.id else selectedIds + entry.id
-                                                } else {
-                                                    onOpenUrl(entry.url)
-                                                }
-                                            },
-                                            onLongClick = {
-                                                if (inSelectionMode) {
-                                                    selectedIds = if (isSelected) selectedIds - entry.id else selectedIds + entry.id
-                                                } else {
-                                                    showMenu = true
-                                                }
-                                            },
-                                        ),
-                                    shape = shape,
-                                    color = if (isSelected) {
-                                        MaterialTheme.colorScheme.secondaryContainer
+                                QiListItemCard(
+                                    position = chromeCardPosition(idx, group.entries.size),
+                                    selected = isSelected,
+                                    onClick = {
+                                        if (inSelectionMode) {
+                                            selectedIds = if (isSelected) selectedIds - entry.id else selectedIds + entry.id
+                                        } else {
+                                            onOpenUrl(entry.url)
+                                        }
+                                    },
+                                    onLongClick = {
+                                        if (inSelectionMode) {
+                                            selectedIds = if (isSelected) selectedIds - entry.id else selectedIds + entry.id
+                                        } else {
+                                            showMenu = true
+                                        }
+                                    },
+                                    leading = {
+                                        QiSiteAvatar(
+                                            url = entry.url,
+                                            isSelected = isSelected,
+                                            fallbackIcon = Icons.Rounded.History,
+                                        )
+                                    },
+                                    trailing = if (!inSelectionMode) {
+                                        {
+                                            IconButton(onClick = { showMenu = true }) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.MoreVert,
+                                                    contentDescription = stringResource(R.string.history_more_options),
+                                                    modifier = Modifier.size(20.dp),
+                                                )
+                                            }
+                                        }
                                     } else {
-                                        MaterialTheme.colorScheme.surfaceContainerLowest
+                                        null
                                     },
                                 ) {
+                                    Text(
+                                        text = entry.title,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = if (isSelected) {
+                                            MaterialTheme.colorScheme.onSecondaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                     Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
                                         verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(40.dp)
-                                                .background(
-                                                    color = if (isSelected) {
-                                                        MaterialTheme.colorScheme.primary
-                                                    } else {
-                                                        MaterialTheme.colorScheme.surfaceContainerHigh
-                                                    },
-                                                    shape = RoundedCornerShape(10.dp),
-                                                ),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            if (isSelected) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.CheckCircle,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(20.dp),
-                                                    tint = MaterialTheme.colorScheme.onPrimary,
-                                                )
+                                        Text(
+                                            text = UrlResolver.displayUrl(entry.url),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = if (isSelected) {
+                                                MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
                                             } else {
-                                                SiteFavicon(
-                                                    url = entry.url,
-                                                    modifier = Modifier.size(22.dp),
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.History,
-                                                        contentDescription = null,
-                                                        modifier = Modifier.size(20.dp),
-                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    )
-                                                }
-                                            }
-                                        }
-                                        Spacer(modifier = Modifier.width(14.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = entry.title,
-                                                style = MaterialTheme.typography.bodyLarge,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            ) {
-                                                Text(
-                                                    text = entry.url,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.weight(1f),
-                                                )
-                                                Text(
-                                                    text = timeFormat.format(Date(entry.lastVisitAt)),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    maxLines = 1,
-                                                )
-                                            }
-                                        }
-                                        if (!inSelectionMode) {
-                                            IconButton(onClick = { deleteWithUndo(entry) }) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Close,
-                                                    contentDescription = stringResource(R.string.history_delete_item),
-                                                    modifier = Modifier.size(18.dp),
-                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
-                                            }
-                                        }
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Text(
+                                            text = timeFormat.format(Date(entry.lastVisitAt)),
+                                            style = MaterialTheme.typography.labelSmall.tabularNumbers(),
+                                            color = if (isSelected) {
+                                                MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            maxLines = 1,
+                                        )
                                     }
                                 }
                                 ChromePopupMenu(
@@ -662,6 +611,7 @@ internal fun HistoryRoute(
                                     ChromePopupMenuItem(
                                         text = stringResource(R.string.history_delete_item),
                                         leadingIcon = Icons.Rounded.DeleteOutline,
+                                        tint = MaterialTheme.colorScheme.error,
                                         onClick = {
                                             showMenu = false
                                             deleteWithUndo(entry)
@@ -677,7 +627,7 @@ internal fun HistoryRoute(
     }
 
     if (showBatchDeleteConfirm) {
-        AlertDialog(
+        QiAlertDialog(
             onDismissRequest = { showBatchDeleteConfirm = false },
             title = { Text(stringResource(R.string.history_delete_selected_title)) },
             text = { Text(stringResource(R.string.history_delete_selected_message, selectedIds.size)) },
@@ -702,7 +652,7 @@ internal fun HistoryRoute(
 
     if (showClearDialog) {
         var selectedRange by remember { mutableStateOf(ClearTimeRange.All) }
-        AlertDialog(
+        QiAlertDialog(
             onDismissRequest = { showClearDialog = false },
             title = { Text(stringResource(R.string.history_clear)) },
             text = {
@@ -743,7 +693,10 @@ internal fun HistoryRoute(
                         showClearDialog = false
                     },
                 ) {
-                    Text(stringResource(R.string.history_clear_confirm))
+                    Text(
+                        text = stringResource(R.string.history_clear_confirm),
+                        color = MaterialTheme.colorScheme.error,
+                    )
                 }
             },
             dismissButton = {

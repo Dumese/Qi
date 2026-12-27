@@ -6,9 +6,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -24,7 +28,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.dumese.qi.core.model.ProxySubscription
+import com.dumese.qi.core.ui.component.QiAlertDialog
+import com.dumese.qi.core.ui.component.QiModalBottomSheet
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AddSubscriptionDialog(
     onConfirm: (name: String, url: String) -> Unit,
@@ -35,46 +42,61 @@ internal fun AddSubscriptionDialog(
     val urlValid = url.trim().let {
         it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true)
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.proxy_add_subscription)) },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+    QiModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .imePadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.proxy_add_subscription),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text(stringResource(R.string.proxy_sub_name)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = url,
+                onValueChange = { url = it },
+                label = { Text(stringResource(R.string.proxy_sub_url)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text(stringResource(R.string.proxy_sub_name)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = url,
-                    onValueChange = { url = it },
-                    label = { Text(stringResource(R.string.proxy_sub_url)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(stringResource(R.string.proxy_cancel))
+                }
+                Button(
+                    onClick = { onConfirm(name, url) },
+                    enabled = urlValid,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(stringResource(R.string.proxy_save))
+                }
             }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onConfirm(name, url) },
-                enabled = urlValid,
-            ) {
-                Text(stringResource(R.string.proxy_save))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.proxy_cancel))
-            }
-        },
-    )
+        }
+    }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AddManualNodeDialog(
     onConfirm: (name: String, link: String) -> Unit,
@@ -82,47 +104,62 @@ internal fun AddManualNodeDialog(
 ) {
     var name by remember { mutableStateOf("") }
     var link by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.proxy_manual_node)) },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+    QiModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .imePadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.proxy_manual_node),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text(stringResource(R.string.proxy_sub_name)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = link,
+                onValueChange = { link = it },
+                label = { Text("ss:// vmess:// vless:// trojan:// hy2:// tuic://") },
+                singleLine = false,
+                maxLines = 4,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text(stringResource(R.string.proxy_sub_name)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = link,
-                    onValueChange = { link = it },
-                    label = { Text("ss:// vmess:// vless:// trojan:// hy2:// tuic://") },
-                    singleLine = false,
-                    maxLines = 4,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(stringResource(R.string.proxy_cancel))
+                }
+                Button(
+                    onClick = { onConfirm(name, link) },
+                    enabled = link.isNotBlank(),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(stringResource(R.string.proxy_save))
+                }
             }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onConfirm(name, link) },
-                enabled = link.isNotBlank(),
-            ) {
-                Text(stringResource(R.string.proxy_save))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.proxy_cancel))
-            }
-        },
-    )
+        }
+    }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun EditSubscriptionDialog(
     subscription: ProxySubscription,
@@ -132,57 +169,75 @@ internal fun EditSubscriptionDialog(
     var name by remember(subscription) { mutableStateOf(subscription.name) }
     var interval by remember(subscription) { mutableStateOf(subscription.updateIntervalHours.toString()) }
     var viaProxy by remember(subscription) { mutableStateOf(subscription.updateViaProxy) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(subscription.name) },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+    QiModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .imePadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.proxy_edit_subscription),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text(stringResource(R.string.proxy_sub_name)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = interval,
+                onValueChange = { interval = it },
+                label = { Text(stringResource(R.string.proxy_sub_interval_hours)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clickable { viaProxy = !viaProxy },
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text(stringResource(R.string.proxy_sub_name)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = interval,
-                    onValueChange = { interval = it },
-                    label = { Text(stringResource(R.string.proxy_sub_interval_hours)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .clickable { viaProxy = !viaProxy },
-                    verticalAlignment = Alignment.CenterVertically,
+                Text(stringResource(R.string.proxy_sub_via_proxy), modifier = Modifier.weight(1f))
+                Switch(checked = viaProxy, onCheckedChange = { viaProxy = it })
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
                 ) {
-                    Text(stringResource(R.string.proxy_sub_via_proxy), modifier = Modifier.weight(1f))
-                    Switch(checked = viaProxy, onCheckedChange = { viaProxy = it })
+                    Text(stringResource(R.string.proxy_cancel))
+                }
+                Button(
+                    onClick = {
+                        onConfirm(
+                            subscription.copy(
+                                name = name.ifBlank { subscription.name },
+                                updateIntervalHours = interval.toIntOrNull()?.coerceIn(1, 168) ?: subscription.updateIntervalHours,
+                                updateViaProxy = viaProxy,
+                            ),
+                        )
+                    },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(stringResource(R.string.proxy_save))
                 }
             }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    onConfirm(
-                        subscription.copy(
-                            name = name.ifBlank { subscription.name },
-                            updateIntervalHours = interval.toIntOrNull()?.coerceIn(1, 168) ?: subscription.updateIntervalHours,
-                            updateViaProxy = viaProxy,
-                        ),
-                    )
-                },
-            ) { Text(stringResource(R.string.proxy_save)) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.proxy_cancel)) }
-        },
-    )
+        }
+    }
 }
 
 @Composable
@@ -191,7 +246,7 @@ internal fun DeleteSubscriptionConfirmDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    QiAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.proxy_delete_subscription_title)) },
         text = { Text(stringResource(R.string.proxy_delete_subscription_message, subscription.name)) },

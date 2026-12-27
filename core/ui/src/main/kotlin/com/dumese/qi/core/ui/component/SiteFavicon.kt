@@ -2,7 +2,6 @@ package com.dumese.qi.core.ui.component
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
@@ -11,7 +10,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.unit.dp
+import com.dumese.qi.core.designsystem.theme.QiShapes
 
 /** 按站点 URL 读取本地缓存的 Favicon（由宿主在根部提供）。 */
 fun interface FaviconProvider {
@@ -29,7 +28,7 @@ fun SiteFavicon(
     url: String,
     modifier: Modifier = Modifier,
     isIncognito: Boolean = false,
-    shape: Shape = RoundedCornerShape(6.dp),
+    shape: Shape = QiShapes.Favicon,
     fallback: @Composable () -> Unit,
 ) {
     val provider = LocalFaviconProvider.current

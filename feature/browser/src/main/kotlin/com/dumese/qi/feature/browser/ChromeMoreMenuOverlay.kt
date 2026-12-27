@@ -32,7 +32,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AddToHomeScreen
+import androidx.compose.material.icons.automirrored.rounded.AddToHomeScreen
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Close
@@ -50,14 +50,13 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.Checkbox
+import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -74,12 +73,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dumese.qi.core.browser.TabState
 import com.dumese.qi.core.common.url.UrlResolver
-import com.dumese.qi.core.designsystem.theme.QiStatusAmber
-import com.dumese.qi.core.designsystem.theme.QiStatusGreen
+import com.dumese.qi.core.designsystem.theme.QiShapes
 import com.dumese.qi.core.model.ProxyMode
 import com.dumese.qi.core.model.ProxyRuntimeState
 import com.dumese.qi.core.model.WebDarkMode
 import com.dumese.qi.core.proxy.ProxyStatus
+import com.dumese.qi.core.designsystem.theme.isQiDarkAppearance
+import com.dumese.qi.core.designsystem.theme.qiElevatedOverlay
+import com.dumese.qi.core.designsystem.theme.qiPillContainer
+import com.dumese.qi.core.designsystem.theme.qiStatusColors
+import com.dumese.qi.core.designsystem.theme.tabularNumbers
+import com.dumese.qi.core.ui.component.QiStatusBadge
+import androidx.compose.foundation.BorderStroke
 
 private val ChromeEmphasizedDecelerate = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
 
@@ -133,8 +138,8 @@ internal fun ChromeMoreMenuOverlay(
 
     val scaleXState = transition.animateFloat(
         transitionSpec = {
-            if (targetState) tween(durationMillis = 220, easing = ChromeEmphasizedDecelerate)
-            else tween(durationMillis = 170, easing = CubicBezierEasing(0.2f, 0f, 0.6f, 1f))
+            if (targetState) tween(durationMillis = 230, easing = ChromeEmphasizedDecelerate)
+            else tween(durationMillis = 160, easing = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f))
         },
         label = "menu_scale_x",
     ) { if (it) 1f else if (isEntering) 0.44f else 0.56f }
@@ -142,7 +147,7 @@ internal fun ChromeMoreMenuOverlay(
     val scaleYState = transition.animateFloat(
         transitionSpec = {
             if (targetState) tween(durationMillis = 240, easing = ChromeEmphasizedDecelerate)
-            else tween(durationMillis = 170, easing = CubicBezierEasing(0.2f, 0f, 0.6f, 1f))
+            else tween(durationMillis = 160, easing = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f))
         },
         label = "menu_scale_y",
     ) { if (it) 1f else if (isEntering) 0.22f else 0.48f }
@@ -153,7 +158,7 @@ internal fun ChromeMoreMenuOverlay(
     val containerOffsetYState = transition.animateFloat(
         transitionSpec = {
             if (targetState) tween(durationMillis = 240, easing = ChromeEmphasizedDecelerate)
-            else tween(durationMillis = 170, easing = CubicBezierEasing(0.2f, 0f, 0.6f, 1f))
+            else tween(durationMillis = 160, easing = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f))
         },
         label = "menu_offset_y",
     ) { if (it) 0f else slideOffsetPx }
@@ -161,11 +166,12 @@ internal fun ChromeMoreMenuOverlay(
     val itemProgressState = transition.animateFloat(
         transitionSpec = {
             if (targetState) tween(durationMillis = 250, easing = ChromeEmphasizedDecelerate)
-            else tween(durationMillis = 120, easing = LinearEasing)
+            else tween(durationMillis = 110, easing = LinearEasing)
         },
         label = "menu_items_progress",
     ) { if (it) 1f else 0f }
     val itemProgressProvider = remember(itemProgressState) { { itemProgressState.value } }
+    val darkAppearance = isQiDarkAppearance()
 
     Box(
         modifier = Modifier
@@ -189,7 +195,7 @@ internal fun ChromeMoreMenuOverlay(
         }
         Surface(
             modifier = anchorModifier
-                .width(284.dp)
+                .width(292.dp)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -202,10 +208,15 @@ internal fun ChromeMoreMenuOverlay(
                     scaleY = scaleYState.value
                     translationY = containerOffsetYState.value
                 },
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            shape = QiShapes.GroupOuter,
+            color = MaterialTheme.qiElevatedOverlay,
             shadowElevation = 8.dp,
-            tonalElevation = 2.dp,
+            tonalElevation = 0.dp,
+            border = if (darkAppearance) {
+                BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+            } else {
+                null
+            },
         ) {
             Column(
                 modifier = Modifier
@@ -240,6 +251,7 @@ internal fun ChromeMoreMenuOverlay(
                         icon = if (isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
                         contentDescription = stringResource(R.string.browser_bookmark_action),
                         enabled = !tab.isNewTab,
+                        selected = isBookmarked,
                         onClick = {
                             onDismiss()
                             onToggleBookmark()
@@ -279,6 +291,128 @@ internal fun ChromeMoreMenuOverlay(
                         },
                     )
                 }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // 核心特色状态卡：代理 + 本站广告拦截，统一使用紧凑 Switch
+                val isProxyRunning = proxyStatus.runtimeState == ProxyRuntimeState.Running
+                val isProxyStarting = proxyStatus.runtimeState == ProxyRuntimeState.Starting
+                val dotColor = when (proxyStatus.runtimeState) {
+                    ProxyRuntimeState.Running -> MaterialTheme.qiStatusColors.success
+                    ProxyRuntimeState.Starting -> MaterialTheme.qiStatusColors.warning
+                    ProxyRuntimeState.Error -> MaterialTheme.colorScheme.error
+                    ProxyRuntimeState.Stopped -> MaterialTheme.colorScheme.outline
+                }
+                val proxyModeLabel = when (proxyStatus.mode) {
+                    ProxyMode.Rule -> stringResource(R.string.browser_proxy_mode_rule)
+                    ProxyMode.Global -> stringResource(R.string.browser_proxy_mode_global)
+                    ProxyMode.Direct -> stringResource(R.string.browser_proxy_mode_direct)
+                }
+                val proxySubtitle = when (proxyStatus.runtimeState) {
+                    ProxyRuntimeState.Running -> proxyStatus.selectedNodeName ?: proxyModeLabel
+                    ProxyRuntimeState.Starting -> stringResource(R.string.browser_proxy_starting)
+                    ProxyRuntimeState.Error -> stringResource(R.string.browser_proxy_error)
+                    ProxyRuntimeState.Stopped -> stringResource(R.string.browser_proxy_stopped, proxyModeLabel)
+                }
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp),
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 52.dp)
+                                .clickable {
+                                    onDismiss()
+                                    onProxy()
+                                }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(modifier = Modifier.size(20.dp)) {
+                                Icon(
+                                    imageVector = Icons.Rounded.VpnKey,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .size(8.dp)
+                                        .background(dotColor, CircleShape),
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.browser_proxy),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = proxySubtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Switch(
+                                checked = isProxyRunning || isProxyStarting,
+                                enabled = !isProxyStarting,
+                                onCheckedChange = { onToggleProxy() },
+                            )
+                        }
+                        if (!tab.isNewTab) {
+                            HorizontalDivider(
+                                thickness = 0.5.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clickable { onToggleSiteAdBlock() }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Shield,
+                                    contentDescription = null,
+                                    tint = if (isSiteAdBlockEnabled) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text(
+                                    text = pluralStringResource(
+                                        R.plurals.browser_blocked_count_short,
+                                        tab.blockedCount,
+                                        tab.blockedCount,
+                                    ),
+                                    style = MaterialTheme.typography.bodyMedium.tabularNumbers(),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Switch(
+                                    checked = isSiteAdBlockEnabled,
+                                    onCheckedChange = { onToggleSiteAdBlock() },
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
 
                 ChromeMenuItemRow(
                     index = rowIndex++,
@@ -368,7 +502,7 @@ internal fun ChromeMoreMenuOverlay(
                         progressProvider = itemProgressProvider,
                         isEntering = isEntering,
                         slideSign = slideSign,
-                        icon = Icons.Rounded.AddToHomeScreen,
+                        icon = Icons.AutoMirrored.Rounded.AddToHomeScreen,
                         label = stringResource(R.string.browser_add_to_home),
                         onClick = {
                             onDismiss()
@@ -394,88 +528,6 @@ internal fun ChromeMoreMenuOverlay(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 )
 
-                if (!tab.isNewTab) {
-                    ChromeMenuItemRow(
-                        index = rowIndex++,
-                        progressProvider = itemProgressProvider,
-                        isEntering = isEntering,
-                        slideSign = slideSign,
-                        icon = Icons.Rounded.Shield,
-                        iconTint = if (isSiteAdBlockEnabled) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        label = pluralStringResource(
-                            R.plurals.browser_blocked_count_short,
-                            tab.blockedCount,
-                            tab.blockedCount,
-                        ),
-                        trailing = {
-                            Text(
-                                text = stringResource(
-                                    if (isSiteAdBlockEnabled) R.string.browser_site_adblock_off
-                                    else R.string.browser_site_adblock_on,
-                                ),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        },
-                        onClick = onToggleSiteAdBlock,
-                    )
-                }
-
-                val isProxyRunning = proxyStatus.runtimeState == ProxyRuntimeState.Running
-                val isProxyStarting = proxyStatus.runtimeState == ProxyRuntimeState.Starting
-                val dotColor = when (proxyStatus.runtimeState) {
-                    ProxyRuntimeState.Running -> QiStatusGreen
-                    ProxyRuntimeState.Starting -> QiStatusAmber
-                    ProxyRuntimeState.Error -> MaterialTheme.colorScheme.error
-                    ProxyRuntimeState.Stopped -> MaterialTheme.colorScheme.outline
-                }
-                val proxyModeLabel = when (proxyStatus.mode) {
-                    ProxyMode.Rule -> stringResource(R.string.browser_proxy_mode_rule)
-                    ProxyMode.Global -> stringResource(R.string.browser_proxy_mode_global)
-                    ProxyMode.Direct -> stringResource(R.string.browser_proxy_mode_direct)
-                }
-                val proxySubtitle = when (proxyStatus.runtimeState) {
-                    ProxyRuntimeState.Running -> proxyStatus.selectedNodeName ?: proxyModeLabel
-                    ProxyRuntimeState.Starting -> stringResource(R.string.browser_proxy_starting)
-                    ProxyRuntimeState.Error -> stringResource(R.string.browser_proxy_error)
-                    ProxyRuntimeState.Stopped -> stringResource(R.string.browser_proxy_stopped, proxyModeLabel)
-                }
-                ChromeMenuItemRow(
-                    index = rowIndex++,
-                    progressProvider = itemProgressProvider,
-                    isEntering = isEntering,
-                    slideSign = slideSign,
-                    leading = {
-                        Box(modifier = Modifier.size(22.dp), contentAlignment = Alignment.Center) {
-                            Box(modifier = Modifier.size(10.dp).background(dotColor, CircleShape))
-                        }
-                    },
-                    label = stringResource(R.string.browser_proxy),
-                    subtitle = proxySubtitle,
-                    trailing = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            VerticalDivider(
-                                modifier = Modifier
-                                    .height(24.dp)
-                                    .padding(end = 10.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
-                            )
-                            Switch(
-                                checked = isProxyRunning || isProxyStarting,
-                                enabled = !isProxyStarting,
-                                onCheckedChange = { onToggleProxy() },
-                            )
-                        }
-                    },
-                    onClick = {
-                        onDismiss()
-                        onProxy()
-                    },
-                )
                 ChromeMenuItemRow(
                     index = rowIndex++,
                     progressProvider = itemProgressProvider,
@@ -497,9 +549,24 @@ internal fun ChromeMoreMenuOverlay(
                         icon = Icons.Rounded.DesktopWindows,
                         label = stringResource(R.string.browser_desktop_mode),
                         trailing = {
-                            Checkbox(
-                                checked = tab.isDesktopMode,
-                                onCheckedChange = null,
+                            QiStatusBadge(
+                                text = stringResource(
+                                    if (tab.isDesktopMode) {
+                                        R.string.browser_web_dark_on
+                                    } else {
+                                        R.string.browser_web_dark_off
+                                    },
+                                ),
+                                containerColor = if (tab.isDesktopMode) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    Color.Unspecified
+                                },
+                                contentColor = if (tab.isDesktopMode) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    Color.Unspecified
+                                },
                             )
                         },
                         onClick = {
@@ -519,7 +586,23 @@ internal fun ChromeMoreMenuOverlay(
                     isEntering = isEntering,
                     slideSign = slideSign,
                     icon = Icons.Rounded.DarkMode,
-                    label = stringResource(R.string.browser_web_dark_short, webDarkLabel),
+                    label = stringResource(R.string.browser_web_dark_mode),
+                    trailing = {
+                        val isForceDark = webDarkMode == WebDarkMode.ForceDark
+                        QiStatusBadge(
+                            text = webDarkLabel,
+                            containerColor = if (isForceDark) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                Color.Unspecified
+                            },
+                            contentColor = if (isForceDark) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                Color.Unspecified
+                            },
+                        )
+                    },
                     onClick = onCycleWebDarkMode,
                 )
 
@@ -589,7 +672,7 @@ private fun ChromeMenuItemRow(
                 alpha = rowProgress
                 translationY = (1f - rowProgress) * slidePx
             }
-            .padding(horizontal = 16.dp, vertical = 6.dp),
+            .padding(horizontal = 16.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         when {
@@ -598,7 +681,7 @@ private fun ChromeMenuItemRow(
                 imageVector = icon,
                 contentDescription = null,
                 tint = iconTint,
-                modifier = Modifier.size(22.dp),
+                modifier = Modifier.size(20.dp),
             )
         }
         Spacer(modifier = Modifier.width(16.dp))
@@ -633,6 +716,7 @@ private fun MenuQuickIconButton(
     icon: ImageVector,
     contentDescription: String,
     enabled: Boolean = true,
+    selected: Boolean = false,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
 ) {
@@ -641,9 +725,13 @@ private fun MenuQuickIconButton(
             .size(42.dp)
             .clip(CircleShape)
             .background(
-                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(
-                    alpha = if (enabled) 1f else 0.55f,
-                ),
+                color = if (selected) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    MaterialTheme.qiPillContainer.copy(
+                        alpha = if (enabled) 1f else 0.55f,
+                    )
+                },
                 shape = CircleShape,
             )
             .combinedClickable(
@@ -656,7 +744,9 @@ private fun MenuQuickIconButton(
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = if (enabled) {
+            tint = if (selected) {
+                MaterialTheme.colorScheme.onPrimaryContainer
+            } else if (enabled) {
                 MaterialTheme.colorScheme.onSurface
             } else {
                 MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)

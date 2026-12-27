@@ -32,4 +32,7 @@
     <string name="location_toggle_layer">切換向量/影像圖層</string>
     <string name="location_clear_search">清除搜尋</string>
     <string name="location_search_empty_hint">找不到地點，海外位置可直接輸入座標。</string>
+    <string name="location_empty_desc">儲存座標或在地圖上選點，即可在網頁中模擬地理位置。</string>
+    <string name="location_more_options">更多選項</string>
+    <string name="location_map_pick_hint">拖曳地圖選擇位置</string>
 </resources>

@@ -58,7 +58,7 @@
     <string name="browser_location">定位</string>
     <string name="browser_site_adblock_off">本站关闭</string>
     <string name="browser_site_adblock_on">本站开启</string>
-    <string name="browser_web_dark_short">深色:%1$s</string>
+    <string name="browser_web_dark_mode">网页深色模式</string>
     <string name="browser_exit">退出</string>
     <string name="browser_returned_home">已返回起始页</string>
     <string name="browser_undo">撤销</string>

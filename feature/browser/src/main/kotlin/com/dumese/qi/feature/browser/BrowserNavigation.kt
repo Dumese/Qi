@@ -8,6 +8,7 @@ import kotlinx.serialization.Serializable
 data object BrowserNavKey : NavKey
 
 fun EntryProviderScope<NavKey>.browserEntries(
+    isSystemBarsActive: () -> Boolean = { true },
     onOpenTabs: () -> Unit = {},
     onOpenBookmarks: () -> Unit = {},
     onOpenHistory: () -> Unit = {},
@@ -20,6 +21,7 @@ fun EntryProviderScope<NavKey>.browserEntries(
 ) {
     entry<BrowserNavKey> {
         BrowserRoute(
+            isSystemBarsActive = isSystemBarsActive(),
             onOpenTabs = onOpenTabs,
             onOpenBookmarks = onOpenBookmarks,
             onOpenHistory = onOpenHistory,

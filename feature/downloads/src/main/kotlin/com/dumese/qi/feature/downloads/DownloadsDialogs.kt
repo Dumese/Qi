@@ -7,14 +7,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentPaste
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -35,8 +38,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.dumese.qi.core.model.DownloadTask
+import com.dumese.qi.core.designsystem.theme.tabularNumbers
+import com.dumese.qi.core.ui.component.QiAlertDialog
+import com.dumese.qi.core.ui.component.QiModalBottomSheet
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AddDownloadDialog(
     defaultThreads: Int,
@@ -51,77 +58,90 @@ internal fun AddDownloadDialog(
     val urlValid = url.trim().let {
         it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true)
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.downloads_add)) },
-        text = {
-            Column(
+    QiModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .imePadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.downloads_add),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            OutlinedTextField(
+                value = url,
+                onValueChange = { url = it },
+                label = { Text(stringResource(R.string.downloads_url_hint)) },
+                singleLine = true,
+                trailingIcon = {
+                    IconButton(
+                        onClick = {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            val clip = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim().orEmpty()
+                            if (clip.isNotEmpty()) url = clip
+                        },
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ContentPaste,
+                            contentDescription = stringResource(R.string.downloads_paste),
+                        )
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = fileName,
+                onValueChange = { fileName = it },
+                label = { Text(stringResource(R.string.downloads_filename_optional)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text(
+                text = stringResource(R.string.downloads_threads, threads),
+                style = MaterialTheme.typography.bodyMedium.tabularNumbers(),
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            Slider(
+                value = threads.toFloat(),
+                onValueChange = { threads = it.roundToInt().coerceIn(1, 16) },
+                valueRange = 1f..16f,
+                steps = 14,
+            )
+            if (isProxyActive) {
+                Text(
+                    text = stringResource(R.string.downloads_via_proxy),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                OutlinedTextField(
-                    value = url,
-                    onValueChange = { url = it },
-                    label = { Text(stringResource(R.string.downloads_url_hint)) },
-                    singleLine = true,
-                    trailingIcon = {
-                        IconButton(
-                            onClick = {
-                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                val clip = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim().orEmpty()
-                                if (clip.isNotEmpty()) url = clip
-                            },
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.ContentPaste,
-                                contentDescription = stringResource(R.string.downloads_paste),
-                            )
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = fileName,
-                    onValueChange = { fileName = it },
-                    label = { Text(stringResource(R.string.downloads_filename_optional)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Text(
-                    text = stringResource(R.string.downloads_threads, threads),
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-                Slider(
-                    value = threads.toFloat(),
-                    onValueChange = { threads = it.roundToInt().coerceIn(1, 16) },
-                    valueRange = 1f..16f,
-                    steps = 14,
-                )
-                if (isProxyActive) {
-                    Text(
-                        text = stringResource(R.string.downloads_via_proxy),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(stringResource(R.string.downloads_cancel))
+                }
+                Button(
+                    onClick = { onConfirm(url, fileName, threads) },
+                    enabled = urlValid,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(stringResource(R.string.downloads_start))
                 }
             }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onConfirm(url, fileName, threads) },
-                enabled = urlValid,
-            ) {
-                Text(stringResource(R.string.downloads_start))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.downloads_cancel))
-            }
-        },
-    )
+        }
+    }
 }
 
 @Composable
@@ -130,7 +150,7 @@ internal fun CancelDownloadDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    QiAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.downloads_cancel_confirm_title)) },
         text = { Text(stringResource(R.string.downloads_cancel_confirm_message, task.fileName)) },
@@ -157,7 +177,7 @@ internal fun DeleteDownloadDialog(
     onDismiss: () -> Unit,
 ) {
     var alsoDeleteFile by remember { mutableStateOf(false) }
-    AlertDialog(
+    QiAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.downloads_delete_title)) },
         text = {
@@ -206,7 +226,7 @@ internal fun BatchDeleteDownloadsDialog(
     onDismiss: () -> Unit,
 ) {
     var alsoDeleteFile by remember { mutableStateOf(false) }
-    AlertDialog(
+    QiAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.downloads_delete_title)) },
         text = {
@@ -253,7 +273,7 @@ internal fun ClearCompletedConfirmDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    QiAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.downloads_clear_completed)) },
         text = { Text(stringResource(R.string.downloads_clear_completed_message)) },

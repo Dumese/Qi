@@ -32,4 +32,6 @@
     <string name="sniffer_resize_fill">引き伸ばし</string>
     <string name="sniffer_player_error">再生に失敗しました</string>
     <string name="sniffer_retry">再試行</string>
+    <string name="sniffer_empty_desc">動画を再生したりページを閲覧したりすると、検出されたメディアがここに表示されます。</string>
+    <string name="sniffer_more_options">その他のオプション</string>
 </resources>

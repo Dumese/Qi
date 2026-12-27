@@ -3,7 +3,6 @@ package com.dumese.qi.feature.browser
 import android.Manifest
 import android.graphics.Bitmap
 import android.webkit.PermissionRequest
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -14,11 +13,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -34,17 +35,14 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -60,9 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -72,11 +68,18 @@ import com.dumese.qi.core.browser.BrowserRequest
 import com.dumese.qi.core.browser.LongPressTargetType
 import com.dumese.qi.core.browser.SecurityState
 import com.dumese.qi.core.common.url.UrlResolver
-import com.dumese.qi.core.designsystem.theme.QiStatusAmber
-import com.dumese.qi.core.designsystem.theme.QiStatusGreen
+import com.dumese.qi.core.designsystem.theme.qiStatusColors
+import com.dumese.qi.core.designsystem.theme.tabularNumbers
 import com.dumese.qi.core.download.DownloadFileNameResolver
 import com.dumese.qi.core.model.PermissionPolicy
 import com.dumese.qi.core.model.SiteSetting
+import com.dumese.qi.core.designsystem.theme.QiShapes
+import com.dumese.qi.core.designsystem.theme.qiPillContainer
+import com.dumese.qi.core.ui.component.QiAlertDialog
+import com.dumese.qi.core.ui.component.QiModalBottomSheet
+import com.dumese.qi.core.ui.component.QiSegmentedButtonRow
+import com.dumese.qi.core.ui.component.QiSiteAvatar
+import com.dumese.qi.core.ui.component.QiSiteAvatarStyle
 import com.dumese.qi.core.ui.component.SiteFavicon
 import kotlin.math.roundToInt
 
@@ -87,7 +90,7 @@ internal fun ExternalAppDialog(
     onDismiss: () -> Unit,
 ) {
     var alwaysAllow by remember(request) { mutableStateOf(false) }
-    AlertDialog(
+    QiAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.browser_external_app_title)) },
         text = {
@@ -108,7 +111,7 @@ internal fun ExternalAppDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onAllow(alwaysAllow) }) {
+            FilledTonalButton(onClick = { onAllow(alwaysAllow) }) {
                 Text(stringResource(R.string.browser_allow))
             }
         },
@@ -141,7 +144,7 @@ internal fun LongPressSheet(
     }
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
+    QiModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
     ) {
@@ -158,53 +161,19 @@ internal fun LongPressSheet(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val bmp = previewBitmap
-                when {
-                    bmp != null && !bmp.isRecycled -> Image(
-                        bitmap = bmp.asImageBitmap(),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(10.dp)),
+                if (imageUrl != null && bmp != null && !bmp.isRecycled) {
+                    QiSiteAvatar(
+                        url = "",
+                        style = QiSiteAvatarStyle.Media,
+                        thumbnail = bmp,
+                        fallbackIcon = Icons.Rounded.Image,
                     )
-                    imageUrl != null -> Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .background(
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                shape = RoundedCornerShape(10.dp),
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Image,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
-                    else -> Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .background(
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                shape = RoundedCornerShape(10.dp),
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        SiteFavicon(
-                            url = targetUrl,
-                            isIncognito = request.isIncognito,
-                            modifier = Modifier.size(22.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Link,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                    }
+                } else {
+                    QiSiteAvatar(
+                        url = targetUrl,
+                        isIncognito = request.isIncognito,
+                        fallbackIcon = if (imageUrl != null) Icons.Rounded.Image else Icons.Rounded.Link,
+                    )
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -324,7 +293,7 @@ internal fun WebPermissionDialog(
             }
         }
     }
-    AlertDialog(
+    QiAlertDialog(
         onDismissRequest = { onDeny(false) },
         title = { Text(stringResource(R.string.browser_permission_title)) },
         text = {
@@ -345,7 +314,7 @@ internal fun WebPermissionDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onAllow(androidPermissions, rememberChoice) }) {
+            FilledTonalButton(onClick = { onAllow(androidPermissions, rememberChoice) }) {
                 Text(stringResource(R.string.browser_allow))
             }
         },
@@ -363,12 +332,12 @@ internal fun GeolocationDialog(
     onAllow: () -> Unit,
     onDeny: () -> Unit,
 ) {
-    AlertDialog(
+    QiAlertDialog(
         onDismissRequest = onDeny,
         title = { Text(stringResource(R.string.browser_permission_title)) },
         text = { Text(stringResource(R.string.browser_location_message, request.origin)) },
         confirmButton = {
-            TextButton(onClick = onAllow) {
+            FilledTonalButton(onClick = onAllow) {
                 Text(stringResource(R.string.browser_allow))
             }
         },
@@ -380,6 +349,7 @@ internal fun GeolocationDialog(
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun NewDownloadDialog(
     request: BrowserRequest.Download,
@@ -397,41 +367,63 @@ internal fun NewDownloadDialog(
         )
     }
     var threadCount by remember(request) { mutableIntStateOf(defaultThreads.coerceIn(1, 16)) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.browser_new_download_title)) },
-        text = {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                OutlinedTextField(
-                    value = fileName,
-                    onValueChange = { fileName = it },
-                    label = { Text(stringResource(R.string.browser_download_filename)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Text(
-                    text = stringResource(R.string.browser_download_threads, threadCount),
-                    modifier = Modifier.padding(top = 12.dp),
-                )
-                Slider(
-                    value = threadCount.toFloat(),
-                    onValueChange = { threadCount = it.roundToInt().coerceIn(1, 16) },
-                    valueRange = 1f..16f,
-                    steps = 14,
-                )
+    QiModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .imePadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 24.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.browser_new_download_title),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            OutlinedTextField(
+                value = fileName,
+                onValueChange = { fileName = it },
+                label = { Text(stringResource(R.string.browser_download_filename)) },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+            )
+            Text(
+                text = stringResource(R.string.browser_download_threads, threadCount),
+                style = MaterialTheme.typography.bodyMedium.tabularNumbers(),
+                modifier = Modifier.padding(top = 12.dp),
+            )
+            Slider(
+                value = threadCount.toFloat(),
+                onValueChange = { threadCount = it.roundToInt().coerceIn(1, 16) },
+                valueRange = 1f..16f,
+                steps = 14,
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(stringResource(R.string.browser_cancel))
+                }
+                Button(
+                    enabled = fileName.isNotBlank(),
+                    onClick = { onStart(fileName, threadCount) },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(stringResource(R.string.browser_download_start))
+                }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = { onStart(fileName, threadCount) }) {
-                Text(stringResource(R.string.browser_download_start))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.browser_cancel))
-            }
-        },
-    )
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -464,13 +456,13 @@ internal fun SiteInfoSheet(
         SecurityState.None -> Icons.Rounded.Public
     }
     val securityTint = when (securityState) {
-        SecurityState.Secure -> QiStatusGreen
-        SecurityState.Insecure -> QiStatusAmber
+        SecurityState.Secure -> MaterialTheme.qiStatusColors.success
+        SecurityState.Insecure -> MaterialTheme.qiStatusColors.warning
         SecurityState.Error -> MaterialTheme.colorScheme.error
         SecurityState.None -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     val infoSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
+    QiModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = infoSheetState,
     ) {
@@ -486,8 +478,8 @@ internal fun SiteInfoSheet(
                     modifier = Modifier
                         .size(40.dp)
                         .background(
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.qiPillContainer,
+                            shape = QiShapes.Tile,
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -552,7 +544,7 @@ internal fun SiteInfoSheet(
                     )
                     Text(
                         text = pluralStringResource(R.plurals.browser_blocked_count, blockedCount, blockedCount),
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodySmall.tabularNumbers(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -609,7 +601,7 @@ internal fun SiteInfoSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(QiShapes.Tile)
                     .clickable {
                         onDismiss()
                         onOpenSiteSettings()
@@ -642,9 +634,9 @@ private fun SitePermissionSegmentedRow(
     onChange: (PermissionPolicy) -> Unit,
 ) {
     val options = listOf(
-        PermissionPolicy.Ask to stringResource(R.string.browser_perm_ask),
-        PermissionPolicy.Allow to stringResource(R.string.browser_allow),
-        PermissionPolicy.Deny to stringResource(R.string.browser_deny),
+        PermissionPolicy.Ask,
+        PermissionPolicy.Allow,
+        PermissionPolicy.Deny,
     )
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
@@ -652,17 +644,18 @@ private fun SitePermissionSegmentedRow(
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-            options.forEachIndexed { idx, (policy, text) ->
-                SegmentedButton(
-                    selected = value == policy,
-                    onClick = { onChange(policy) },
-                    shape = SegmentedButtonDefaults.itemShape(index = idx, count = options.size),
-                ) {
-                    Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        QiSegmentedButtonRow(
+            options = options,
+            selectedOption = value,
+            onSelect = onChange,
+            label = { policy ->
+                when (policy) {
+                    PermissionPolicy.Ask -> stringResource(R.string.browser_perm_ask)
+                    PermissionPolicy.Allow -> stringResource(R.string.browser_allow)
+                    PermissionPolicy.Deny -> stringResource(R.string.browser_deny)
                 }
-            }
-        }
+            },
+        )
     }
 }
 

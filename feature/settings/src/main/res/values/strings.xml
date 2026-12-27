@@ -22,6 +22,7 @@
     <string name="settings_webrtc_protection">Prevent WebRTC IP leak</string>
     <string name="settings_incognito_secure">Block screenshots in incognito</string>
     <string name="settings_filter_lists">Filter subscriptions</string>
+    <string name="settings_filter_add">Add subscription</string>
     <string name="settings_site_settings">Site settings</string>
     <string name="settings_clear_data">Clear browsing data</string>
     <string name="settings_clear_history">History</string>
@@ -116,4 +117,5 @@
     <string name="settings_text_zoom_value">%1$d%%</string>
     <string name="settings_text_zoom_preview">Sample webpage text preview</string>
     <string name="settings_text_zoom_reset">Reset to 100%</string>
+    <string name="settings_more_options">More options</string>
 </resources>

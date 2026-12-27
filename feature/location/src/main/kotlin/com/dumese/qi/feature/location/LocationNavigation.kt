@@ -2,24 +2,21 @@ package com.dumese.qi.feature.location
 
 import android.content.ClipboardManager
 import android.content.Context
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -27,9 +24,13 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EditLocationAlt
+import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Map
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -45,8 +46,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -56,7 +55,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,11 +71,19 @@ import com.dumese.qi.core.location.CoordinateParser
 import com.dumese.qi.core.location.LocationSpoofer
 import com.dumese.qi.core.location.LocationProfileValidator
 import com.dumese.qi.core.model.LocationProfile
+import com.dumese.qi.core.designsystem.theme.QiShapes
+import com.dumese.qi.core.designsystem.theme.qiCardContainer
+import com.dumese.qi.core.designsystem.theme.qiListBackdrop
+import com.dumese.qi.core.designsystem.theme.tabularNumbers
 import com.dumese.qi.core.ui.component.ChromePopupMenu
 import com.dumese.qi.core.ui.component.ChromePopupMenuItem
+import com.dumese.qi.core.ui.component.QiAlertDialog
 import com.dumese.qi.core.ui.component.QiEmptyState
+import com.dumese.qi.core.ui.component.QiListItemCard
+import com.dumese.qi.core.ui.component.QiModalBottomSheet
+import com.dumese.qi.core.ui.component.QiTopAppBar
 import com.dumese.qi.core.ui.component.chromeCardPosition
-import com.dumese.qi.core.ui.component.chromeCardShape
+import com.dumese.qi.core.ui.component.qiMaxContentWidth
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -248,6 +254,7 @@ internal fun LocationRoute(
     val scope = rememberCoroutineScope()
 
     var showFabMenu by remember { mutableStateOf(false) }
+    var showKeyDialog by remember { mutableStateOf(false) }
     var editingProfile by remember { mutableStateOf<LocationProfile?>(null) }
     var isCreatingNew by remember { mutableStateOf(false) }
 
@@ -265,16 +272,12 @@ internal fun LocationRoute(
         }
     }
 
-    val pageBackground = MaterialTheme.colorScheme.surfaceContainer
+    val pageBackground = MaterialTheme.qiListBackdrop
     Scaffold(
         containerColor = pageBackground,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = pageBackground,
-                    scrolledContainerColor = pageBackground,
-                ),
+            QiTopAppBar(
                 title = { Text(stringResource(R.string.location_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -284,11 +287,24 @@ internal fun LocationRoute(
                         )
                     }
                 },
+                actions = {
+                    IconButton(onClick = { showKeyDialog = true }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Settings,
+                            contentDescription = stringResource(R.string.location_tianditu_key),
+                        )
+                    }
+                },
             )
         },
         floatingActionButton = {
             Box {
-                FloatingActionButton(onClick = { showFabMenu = true }) {
+                FloatingActionButton(
+                    onClick = { showFabMenu = true },
+                    shape = QiShapes.Card,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ) {
                     Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.location_add))
                 }
                 ChromePopupMenu(
@@ -326,18 +342,22 @@ internal fun LocationRoute(
     ) { innerPadding ->
         LazyColumn(
             modifier = Modifier
+                .qiMaxContentWidth()
                 .fillMaxSize()
-                .padding(innerPadding),
-            contentPadding = PaddingValues(top = 8.dp, bottom = 92.dp),
+                .padding(top = innerPadding.calculateTopPadding()),
+            contentPadding = PaddingValues(
+                top = 8.dp,
+                bottom = innerPadding.calculateBottomPadding() + 88.dp,
+            ),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             item(key = "spoofing_toggle") {
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    shape = QiShapes.GroupOuter,
+                    color = MaterialTheme.qiCardContainer,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                        .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
                 ) {
                     Row(
                         modifier = Modifier
@@ -364,132 +384,106 @@ internal fun LocationRoute(
             if (uiState.profiles.isEmpty()) {
                 item(key = "empty") {
                     Box(modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp)) {
-                        QiEmptyState(title = stringResource(R.string.location_empty))
+                        QiEmptyState(
+                            title = stringResource(R.string.location_empty),
+                            icon = Icons.Rounded.LocationOn,
+                            description = stringResource(R.string.location_empty_desc),
+                            actionLabel = stringResource(R.string.location_add),
+                            onAction = { showFabMenu = true },
+                        )
                     }
                 }
             } else {
                 itemsIndexed(items = uiState.profiles, key = { _, p -> p.id }) { idx, profile ->
                     val selected = profile.id == uiState.activeProfileId
-                    val shape = chromeCardShape(chromeCardPosition(idx, uiState.profiles.size))
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                            .clip(shape)
-                            .clickable { viewModel.selectProfile(profile) },
-                        shape = shape,
-                        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    val contentColor = if (selected) {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    }
+                    var rowMenu by remember(profile.id) { mutableStateOf(false) }
+                    QiListItemCard(
+                        position = chromeCardPosition(idx, uiState.profiles.size),
+                        modifier = Modifier.animateItem(),
+                        selected = selected,
+                        minHeight = 64.dp,
+                        contentPadding = PaddingValues(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                        leadingGap = 6.dp,
+                        onClick = { viewModel.selectProfile(profile) },
+                        leading = { RadioButton(selected = selected, onClick = null) },
+                        trailing = {
+                            Box {
+                                IconButton(onClick = { rowMenu = true }) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.MoreVert,
+                                        contentDescription = stringResource(R.string.location_more_options),
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                                ChromePopupMenu(
+                                    expanded = rowMenu,
+                                    onDismissRequest = { rowMenu = false },
+                                    minWidth = 172.dp,
+                                ) {
+                                    ChromePopupMenuItem(
+                                        text = stringResource(R.string.location_edit_profile),
+                                        leadingIcon = Icons.Rounded.Edit,
+                                        onClick = {
+                                            rowMenu = false
+                                            isCreatingNew = false
+                                            editingProfile = profile
+                                        },
+                                    )
+                                    ChromePopupMenuItem(
+                                        text = stringResource(R.string.location_delete),
+                                        leadingIcon = Icons.Rounded.Delete,
+                                        tint = MaterialTheme.colorScheme.error,
+                                        onClick = {
+                                            rowMenu = false
+                                            val snapshot = profile
+                                            viewModel.deleteProfile(profile.id)
+                                            scope.launch {
+                                                val res = snackbarHostState.showSnackbar(
+                                                    message = deletedText,
+                                                    actionLabel = undoText,
+                                                    duration = SnackbarDuration.Short,
+                                                )
+                                                if (res == SnackbarResult.ActionPerformed) {
+                                                    viewModel.restoreProfile(snapshot)
+                                                }
+                                            }
+                                        },
+                                    )
+                                }
+                            }
+                        },
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 60.dp)
-                                .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(selected = selected, onClick = null)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = profile.name,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = buildString {
-                                        append("%.5f, %.5f (WGS-84)".format(profile.latitude, profile.longitude))
-                                        if (profile.timeZone.isNotBlank()) append(" · ${profile.timeZone}")
-                                        if (profile.locale.isNotBlank()) append(" · ${profile.locale}")
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            IconButton(
-                                onClick = {
-                                    isCreatingNew = false
-                                    editingProfile = profile
-                                },
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Edit,
-                                    contentDescription = stringResource(R.string.location_edit_profile),
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                            IconButton(
-                                onClick = {
-                                    val snapshot = profile
-                                    viewModel.deleteProfile(profile.id)
-                                    scope.launch {
-                                        val res = snackbarHostState.showSnackbar(
-                                            message = deletedText,
-                                            actionLabel = undoText,
-                                            duration = SnackbarDuration.Short,
-                                        )
-                                        if (res == SnackbarResult.ActionPerformed) {
-                                            viewModel.restoreProfile(snapshot)
-                                        }
-                                    }
-                                },
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Delete,
-                                    contentDescription = stringResource(R.string.location_delete),
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
+                        Text(
+                            text = profile.name,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = contentColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = buildString {
+                                append("%.5f, %.5f (WGS-84)".format(profile.latitude, profile.longitude))
+                                if (profile.timeZone.isNotBlank()) append(" · ${profile.timeZone}")
+                                if (profile.locale.isNotBlank()) append(" · ${profile.locale}")
+                            },
+                            style = MaterialTheme.typography.bodySmall.tabularNumbers(),
+                            color = if (selected) {
+                                contentColor.copy(alpha = 0.8f)
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
 
-            item(key = "tianditu_key") {
-                var keyInput by remember(uiState.customTiandituKey) { mutableStateOf(uiState.customTiandituKey) }
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.location_tianditu_key),
-                            style = MaterialTheme.typography.titleSmall,
-                        )
-                        OutlinedTextField(
-                            value = keyInput,
-                            onValueChange = { keyInput = it },
-                            placeholder = { Text(stringResource(R.string.location_tianditu_hint)) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End,
-                        ) {
-                            TextButton(
-                                onClick = {
-                                    viewModel.saveTiandituKey(keyInput) {
-                                        scope.launch { snackbarHostState.showSnackbar(keySavedText) }
-                                    }
-                                },
-                            ) {
-                                Text(stringResource(R.string.location_save_key))
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
 
@@ -504,128 +498,174 @@ internal fun LocationRoute(
         var locale by remember(initial) { mutableStateOf(initial.locale) }
         var formError by remember(initial) { mutableStateOf<String?>(null) }
 
-        AlertDialog(
-            onDismissRequest = { editingProfile = null },
-            title = {
+        QiModalBottomSheet(onDismissRequest = { editingProfile = null }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .imePadding()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 24.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Text(
-                    stringResource(
+                    text = stringResource(
                         if (isCreatingNew) R.string.location_add else R.string.location_edit_profile,
                     ),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
-            },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text(stringResource(R.string.location_name)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = coords,
+                    onValueChange = {
+                        coords = it
+                        formError = null
+                    },
+                    label = { Text(stringResource(R.string.location_coords_hint)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = accuracy,
+                        onValueChange = {
+                            accuracy = it
+                            formError = null
+                        },
+                        label = { Text(stringResource(R.string.location_accuracy_m)) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = altitude,
+                        onValueChange = {
+                            altitude = it
+                            formError = null
+                        },
+                        label = { Text(stringResource(R.string.location_altitude_m)) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                OutlinedTextField(
+                    value = timeZone,
+                    onValueChange = {
+                        timeZone = it
+                        formError = null
+                    },
+                    label = { Text(stringResource(R.string.location_timezone_hint)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = locale,
+                    onValueChange = {
+                        locale = it
+                        formError = null
+                    },
+                    label = { Text(stringResource(R.string.location_locale_hint)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                formError?.let { error ->
+                    Text(
+                        text = error,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = { name = it },
-                        label = { Text(stringResource(R.string.location_name)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = coords,
-                        onValueChange = {
-                            coords = it
-                            formError = null
-                        },
-                        label = { Text(stringResource(R.string.location_coords_hint)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = accuracy,
-                            onValueChange = {
-                                accuracy = it
-                                formError = null
-                            },
-                            label = { Text(stringResource(R.string.location_accuracy_m)) },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                        )
-                        OutlinedTextField(
-                            value = altitude,
-                            onValueChange = {
-                                altitude = it
-                                formError = null
-                            },
-                            label = { Text(stringResource(R.string.location_altitude_m)) },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                        )
+                    TextButton(
+                        onClick = { editingProfile = null },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(stringResource(R.string.location_cancel))
                     }
-                    OutlinedTextField(
-                        value = timeZone,
-                        onValueChange = {
-                            timeZone = it
-                            formError = null
+                    Button(
+                        onClick = {
+                            val parsed = CoordinateParser.parse(coords)
+                            if (parsed == null) {
+                                formError = invalidCoordText
+                            } else {
+                                val parsedAccuracy = LocationProfileValidator.parseAccuracy(accuracy)
+                                val parsedAltitude = LocationProfileValidator.parseAltitude(altitude)
+                                val normalizedTimeZone = LocationProfileValidator.normalizeTimeZone(timeZone)
+                                val normalizedLocale = LocationProfileValidator.normalizeLocale(locale)
+                                if (parsedAccuracy == null || parsedAltitude == null ||
+                                    normalizedTimeZone == null || normalizedLocale == null
+                                ) {
+                                    formError = invalidProfileText
+                                } else {
+                                    viewModel.saveProfile(
+                                        initial.copy(
+                                            id = if (isCreatingNew) 0 else initial.id,
+                                            name = name.trim().ifBlank {
+                                                "%.4f, %.4f".format(parsed.latitude, parsed.longitude)
+                                            },
+                                            latitude = parsed.latitude,
+                                            longitude = parsed.longitude,
+                                            accuracy = parsedAccuracy,
+                                            altitude = parsedAltitude,
+                                            timeZone = normalizedTimeZone,
+                                            locale = normalizedLocale,
+                                        ),
+                                    )
+                                    editingProfile = null
+                                }
+                            }
                         },
-                        label = { Text(stringResource(R.string.location_timezone_hint)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = locale,
-                        onValueChange = {
-                            locale = it
-                            formError = null
-                        },
-                        label = { Text(stringResource(R.string.location_locale_hint)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    formError?.let { error ->
-                        Text(
-                            text = error,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(stringResource(R.string.location_save))
                     }
+                }
+            }
+        }
+    }
+
+    if (showKeyDialog) {
+        var keyInput by remember(uiState.customTiandituKey) { mutableStateOf(uiState.customTiandituKey) }
+        QiAlertDialog(
+            onDismissRequest = { showKeyDialog = false },
+            title = { Text(stringResource(R.string.location_tianditu_key)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = keyInput,
+                        onValueChange = { keyInput = it },
+                        placeholder = { Text(stringResource(R.string.location_tianditu_hint)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             },
             confirmButton = {
-                TextButton(
+                FilledTonalButton(
                     onClick = {
-                        val parsed = CoordinateParser.parse(coords)
-                        if (parsed == null) {
-                            formError = invalidCoordText
-                        } else {
-                            val parsedAccuracy = LocationProfileValidator.parseAccuracy(accuracy)
-                            val parsedAltitude = LocationProfileValidator.parseAltitude(altitude)
-                            val normalizedTimeZone = LocationProfileValidator.normalizeTimeZone(timeZone)
-                            val normalizedLocale = LocationProfileValidator.normalizeLocale(locale)
-                            if (parsedAccuracy == null || parsedAltitude == null ||
-                                normalizedTimeZone == null || normalizedLocale == null
-                            ) {
-                                formError = invalidProfileText
-                            } else {
-                                viewModel.saveProfile(
-                                    initial.copy(
-                                        id = if (isCreatingNew) 0 else initial.id,
-                                        name = name.trim().ifBlank {
-                                            "%.4f, %.4f".format(parsed.latitude, parsed.longitude)
-                                        },
-                                        latitude = parsed.latitude,
-                                        longitude = parsed.longitude,
-                                        accuracy = parsedAccuracy,
-                                        altitude = parsedAltitude,
-                                        timeZone = normalizedTimeZone,
-                                        locale = normalizedLocale,
-                                    ),
-                                )
-                                editingProfile = null
-                            }
+                        viewModel.saveTiandituKey(keyInput) {
+                            scope.launch { snackbarHostState.showSnackbar(keySavedText) }
                         }
+                        showKeyDialog = false
                     },
                 ) {
-                    Text(stringResource(R.string.location_save))
+                    Text(stringResource(R.string.location_save_key))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { editingProfile = null }) {
+                TextButton(onClick = { showKeyDialog = false }) {
                     Text(stringResource(R.string.location_cancel))
                 }
             },

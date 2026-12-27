@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -36,7 +38,8 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
@@ -46,14 +49,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -62,7 +60,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -84,9 +81,16 @@ import com.dumese.qi.core.model.LocationProfile
 import com.dumese.qi.core.model.LocationSitePolicy
 import com.dumese.qi.core.model.SiteSetting
 import com.dumese.qi.core.ui.component.QiEmptyState
-import com.dumese.qi.core.ui.component.SiteFavicon
+import com.dumese.qi.core.ui.component.QiAlertDialog
+import com.dumese.qi.core.ui.component.QiListItemCard
+import com.dumese.qi.core.ui.component.QiModalBottomSheet
+import com.dumese.qi.core.ui.component.QiSearchTopBar
+import com.dumese.qi.core.ui.component.QiSiteAvatar
+import com.dumese.qi.core.ui.component.QiTopAppBar
+import com.dumese.qi.core.designsystem.theme.QiShapes
+import com.dumese.qi.core.designsystem.theme.qiListBackdrop
 import com.dumese.qi.core.ui.component.chromeCardPosition
-import com.dumese.qi.core.ui.component.chromeCardShape
+import com.dumese.qi.core.ui.component.qiMaxContentWidth
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -160,7 +164,7 @@ internal fun SiteSettingsRoute(
         }
     }
 
-    val pageBackground = MaterialTheme.colorScheme.surfaceContainer
+    val pageBackground = MaterialTheme.qiListBackdrop
     val adblockOnLabel = stringResource(R.string.settings_site_adblock_on)
     val adblockOffLabel = stringResource(R.string.settings_site_adblock_off)
     val desktopOnLabel = stringResource(R.string.settings_site_desktop_on)
@@ -173,7 +177,12 @@ internal fun SiteSettingsRoute(
         containerColor = pageBackground,
         floatingActionButton = {
             if (!isSearching) {
-                FloatingActionButton(onClick = { showAddDialog = true }) {
+                FloatingActionButton(
+                    onClick = { showAddDialog = true },
+                    shape = QiShapes.Card,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ) {
                     Icon(
                         imageVector = Icons.Rounded.Add,
                         contentDescription = stringResource(R.string.settings_site_add),
@@ -182,38 +191,23 @@ internal fun SiteSettingsRoute(
             }
         },
         topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = pageBackground,
-                    scrolledContainerColor = pageBackground,
-                ),
+            QiTopAppBar(
                 title = {
-                    AnimatedContent(
-                        targetState = isSearching,
-                        transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
-                        label = "site_settings_search_title",
-                    ) { searching ->
-                        if (searching) {
-                            TextField(
-                                value = searchQuery,
-                                onValueChange = { searchQuery = it },
-                                placeholder = { Text(stringResource(R.string.settings_site_search_hint)) },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                keyboardActions = KeyboardActions(onSearch = { keyboardController?.hide() }),
-                                colors = TextFieldDefaults.colors(
-                                    focusedContainerColor = Color.Transparent,
-                                    unfocusedContainerColor = Color.Transparent,
-                                    focusedIndicatorColor = Color.Transparent,
-                                    unfocusedIndicatorColor = Color.Transparent,
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .focusRequester(searchFocusRequester),
-                            )
-                        } else {
-                            Text(stringResource(R.string.settings_site_settings))
-                        }
+                    if (isSearching) {
+                        QiSearchTopBar(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = stringResource(R.string.settings_site_search_hint),
+                            clearContentDescription = stringResource(R.string.settings_cancel),
+                            onClose = {
+                                isSearching = false
+                                searchQuery = ""
+                            },
+                            focusRequester = searchFocusRequester,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    } else {
+                        Text(stringResource(R.string.settings_site_settings))
                     }
                 },
                 navigationIcon = {
@@ -228,31 +222,20 @@ internal fun SiteSettingsRoute(
                         },
                     ) {
                         Icon(
-                            Icons.AutoMirrored.Rounded.ArrowBack,
+                            imageVector = if (isSearching) {
+                                Icons.Rounded.Close
+                            } else {
+                                Icons.AutoMirrored.Rounded.ArrowBack
+                            },
                             contentDescription = stringResource(R.string.settings_back),
                         )
                     }
                 },
                 actions = {
-                    if (isSearching) {
-                        IconButton(
-                            onClick = {
-                                if (searchQuery.isNotEmpty()) {
-                                    searchQuery = ""
-                                } else {
-                                    isSearching = false
-                                }
-                            },
-                        ) {
-                            Icon(
-                                Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.settings_cancel),
-                            )
-                        }
-                    } else if (sites.isNotEmpty()) {
+                    if (!isSearching && sites.isNotEmpty()) {
                         IconButton(onClick = { isSearching = true }) {
                             Icon(
-                                Icons.Rounded.Search,
+                                imageVector = Icons.Rounded.Search,
                                 contentDescription = stringResource(R.string.settings_site_search_hint),
                             )
                         }
@@ -272,81 +255,60 @@ internal fun SiteSettingsRoute(
                 modifier = Modifier.padding(innerPadding),
             )
         } else LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(innerPadding),
-            contentPadding = PaddingValues(top = 12.dp, bottom = 88.dp),
+            modifier = Modifier
+                .qiMaxContentWidth()
+                .fillMaxSize()
+                .padding(top = innerPadding.calculateTopPadding())
+                .imePadding(),
+            contentPadding = PaddingValues(
+                top = 12.dp,
+                bottom = innerPadding.calculateBottomPadding() + 88.dp,
+            ),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             itemsIndexed(items = filteredSites, key = { _, s -> s.host }) { idx, site ->
-                val shape = chromeCardShape(chromeCardPosition(idx, filteredSites.size))
                 val locLabel = locationPolicyLabel(site.locationPolicy)
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .clip(shape)
-                        .clickable { editingSite = site },
-                    shape = shape,
-                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 58.dp)
-                            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .background(
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    shape = RoundedCornerShape(10.dp),
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            SiteFavicon(
-                                url = "https://${site.host}",
-                                modifier = Modifier.size(20.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Public,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = site.host,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = buildList {
-                                    add(if (site.adBlockEnabled) adblockOnLabel else adblockOffLabel)
-                                    site.desktopMode?.let { add(if (it) desktopOnLabel else desktopOffLabel) }
-                                    site.forceDark?.let { add(if (it) darkOnLabel else darkOffLabel) }
-                                    if (site.externalAppAllowed) add(externalOnLabel)
-                                    if (site.locationPolicy != LocationSitePolicy.UseGlobal) add(locLabel)
-                                }.joinToString(" · "),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
+                QiListItemCard(
+                    position = chromeCardPosition(idx, filteredSites.size),
+                    modifier = Modifier.animateItem(),
+                    minHeight = 64.dp,
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+                    onClick = { editingSite = site },
+                    leading = {
+                        QiSiteAvatar(
+                            url = "https://${site.host}",
+                            fallbackIcon = Icons.Rounded.Public,
+                        )
+                    },
+                    trailing = {
                         // 删除操作收进编辑弹窗，避免紧贴广告拦截开关引发误触
                         Switch(
                             checked = site.adBlockEnabled,
                             onCheckedChange = { viewModel.update(site.copy(adBlockEnabled = it)) },
                         )
-                    }
+                    },
+                ) {
+                    Text(
+                        text = site.host,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = buildList {
+                            add(if (site.adBlockEnabled) adblockOnLabel else adblockOffLabel)
+                            site.desktopMode?.let { add(if (it) desktopOnLabel else desktopOffLabel) }
+                            site.forceDark?.let { add(if (it) darkOnLabel else darkOffLabel) }
+                            if (site.externalAppAllowed) add(externalOnLabel)
+                            if (site.locationPolicy != LocationSitePolicy.UseGlobal) add(locLabel)
+                        }.joinToString(" · "),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }
@@ -389,7 +351,7 @@ private fun AddSiteDialog(
     var input by remember { mutableStateOf("") }
     val normalizedHost = UrlResolver.extractHost(input.trim()).trim().lowercase()
         .takeIf { it.isNotBlank() && it.contains('.') && !it.contains(' ') }
-    AlertDialog(
+    QiAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.settings_site_add)) },
         text = {
@@ -402,7 +364,7 @@ private fun AddSiteDialog(
             )
         },
         confirmButton = {
-            TextButton(
+            FilledTonalButton(
                 enabled = normalizedHost != null,
                 onClick = { normalizedHost?.let(onConfirm) },
             ) {
@@ -417,6 +379,7 @@ private fun AddSiteDialog(
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SiteSettingEditDialog(
     site: SiteSetting,
@@ -434,150 +397,164 @@ private fun SiteSettingEditDialog(
     var cameraPermission by remember(site) { mutableStateOf(site.cameraPermission) }
     var microphonePermission by remember(site) { mutableStateOf(site.microphonePermission) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(site.host) },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+    QiModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = site.host,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clickable { adBlock = !adBlock },
             ) {
+                Text(stringResource(R.string.settings_site_adblock), modifier = Modifier.weight(1f))
+                Switch(checked = adBlock, onCheckedChange = { adBlock = it })
+            }
+            TriStateSegmentedField(
+                label = stringResource(R.string.settings_site_desktop_mode),
+                value = desktopOverride,
+                onValueChange = { desktopOverride = it },
+            )
+            TriStateSegmentedField(
+                label = stringResource(R.string.settings_site_force_dark),
+                value = darkOverride,
+                onValueChange = { darkOverride = it },
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clickable { externalAllowed = !externalAllowed },
+            ) {
+                Text(stringResource(R.string.settings_site_allow_external_apps), modifier = Modifier.weight(1f))
+                Switch(checked = externalAllowed, onCheckedChange = { externalAllowed = it })
+            }
+            PermissionPolicyField(
+                label = stringResource(R.string.settings_site_camera_permission),
+                value = cameraPermission,
+                onValueChange = { cameraPermission = it },
+            )
+            PermissionPolicyField(
+                label = stringResource(R.string.settings_site_microphone_permission),
+                value = microphonePermission,
+                onValueChange = { microphonePermission = it },
+            )
+            Text(
+                stringResource(R.string.settings_site_location_policy),
+                style = MaterialTheme.typography.labelLarge,
+            )
+            LocationSitePolicy.entries.forEach { p ->
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
-                        .clickable { adBlock = !adBlock },
-                ) {
-                    Text(stringResource(R.string.settings_site_adblock), modifier = Modifier.weight(1f))
-                    Switch(checked = adBlock, onCheckedChange = { adBlock = it })
-                }
-                TriStateSegmentedField(
-                    label = stringResource(R.string.settings_site_desktop_mode),
-                    value = desktopOverride,
-                    onValueChange = { desktopOverride = it },
-                )
-                TriStateSegmentedField(
-                    label = stringResource(R.string.settings_site_force_dark),
-                    value = darkOverride,
-                    onValueChange = { darkOverride = it },
-                )
-                Row(
+                        .selectable(
+                            selected = locPolicy == p,
+                            onClick = {
+                                locPolicy = p
+                                if (p == LocationSitePolicy.UseProfile && locProfileId == null) {
+                                    locProfileId = profiles.firstOrNull()?.id
+                                }
+                            },
+                            role = Role.RadioButton,
+                        ),
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .clickable { externalAllowed = !externalAllowed },
                 ) {
-                    Text(stringResource(R.string.settings_site_allow_external_apps), modifier = Modifier.weight(1f))
-                    Switch(checked = externalAllowed, onCheckedChange = { externalAllowed = it })
+                    RadioButton(selected = locPolicy == p, onClick = null)
+                    Text(locationPolicyLabel(p), modifier = Modifier.padding(start = 8.dp))
                 }
-                PermissionPolicyField(
-                    label = stringResource(R.string.settings_site_camera_permission),
-                    value = cameraPermission,
-                    onValueChange = { cameraPermission = it },
-                )
-                PermissionPolicyField(
-                    label = stringResource(R.string.settings_site_microphone_permission),
-                    value = microphonePermission,
-                    onValueChange = { microphonePermission = it },
-                )
-                Text(
-                    stringResource(R.string.settings_site_location_policy),
-                    style = MaterialTheme.typography.labelLarge,
-                )
-                LocationSitePolicy.entries.forEach { p ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .selectable(
-                                selected = locPolicy == p,
-                                onClick = {
-                                    locPolicy = p
-                                    if (p == LocationSitePolicy.UseProfile && locProfileId == null) {
-                                        locProfileId = profiles.firstOrNull()?.id
-                                    }
-                                },
-                                role = Role.RadioButton,
-                            ),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = locPolicy == p, onClick = null)
-                        Text(locationPolicyLabel(p), modifier = Modifier.padding(start = 8.dp))
-                    }
-                }
-                if (locPolicy == LocationSitePolicy.UseProfile) {
-                    if (profiles.isEmpty()) {
-                        Text(
-                            text = stringResource(R.string.settings_site_no_profiles),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } else {
-                        profiles.forEach { prof ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 44.dp)
-                                    .selectable(
-                                        selected = locProfileId == prof.id,
-                                        onClick = { locProfileId = prof.id },
-                                        role = Role.RadioButton,
-                                    )
-                                    .padding(start = 24.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                RadioButton(selected = locProfileId == prof.id, onClick = null)
-                                Text(
-                                    text = prof.name,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(start = 6.dp),
+            }
+            if (locPolicy == LocationSitePolicy.UseProfile) {
+                if (profiles.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.settings_site_no_profiles),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    profiles.forEach { prof ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 44.dp)
+                                .selectable(
+                                    selected = locProfileId == prof.id,
+                                    onClick = { locProfileId = prof.id },
+                                    role = Role.RadioButton,
                                 )
-                            }
+                                .padding(start = 24.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = locProfileId == prof.id, onClick = null)
+                            Text(
+                                text = prof.name,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(start = 6.dp),
+                            )
                         }
                     }
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                TextButton(onClick = onDelete) {
-                    Icon(
-                        imageVector = Icons.Rounded.Delete,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(R.string.settings_delete),
-                        color = MaterialTheme.colorScheme.error,
-                    )
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            TextButton(onClick = onDelete) {
+                Icon(
+                    imageVector = Icons.Rounded.Delete,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.settings_delete),
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(stringResource(R.string.settings_cancel))
+                }
+                Button(
+                    onClick = {
+                        onSave(
+                            site.copy(
+                                adBlockEnabled = adBlock,
+                                desktopMode = desktopOverride,
+                                forceDark = darkOverride,
+                                externalAppAllowed = externalAllowed,
+                                locationPolicy = locPolicy,
+                                locationProfileId = if (locPolicy == LocationSitePolicy.UseProfile) locProfileId else null,
+                                cameraPermission = cameraPermission,
+                                microphonePermission = microphonePermission,
+                            ),
+                        )
+                    },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(stringResource(R.string.settings_ok))
                 }
             }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    onSave(
-                        site.copy(
-                            adBlockEnabled = adBlock,
-                            desktopMode = desktopOverride,
-                            forceDark = darkOverride,
-                            externalAppAllowed = externalAllowed,
-                            locationPolicy = locPolicy,
-                            locationProfileId = if (locPolicy == LocationSitePolicy.UseProfile) locProfileId else null,
-                            cameraPermission = cameraPermission,
-                            microphonePermission = microphonePermission,
-                        ),
-                    )
-                },
-            ) { Text(stringResource(R.string.settings_ok)) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.settings_cancel))
-            }
-        },
-    )
+        }
+    }
 }

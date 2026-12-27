@@ -22,6 +22,7 @@
     <string name="settings_webrtc_protection">WebRTC IP 漏洩防止</string>
     <string name="settings_incognito_secure">シークレットでスクリーンショット禁止</string>
     <string name="settings_filter_lists">フィルタ購読</string>
+    <string name="settings_filter_add">購読を追加</string>
     <string name="settings_site_settings">サイト設定</string>
     <string name="settings_clear_data">閲覧データを消去</string>
     <string name="settings_clear_history">履歴</string>
@@ -116,4 +117,5 @@
     <string name="settings_text_zoom_value">%1$d%%</string>
     <string name="settings_text_zoom_preview">Webページの文字サイズ見本</string>
     <string name="settings_text_zoom_reset">100% にリセット</string>
+    <string name="settings_more_options">その他のオプション</string>
 </resources>

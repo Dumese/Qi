@@ -22,6 +22,7 @@
     <string name="settings_webrtc_protection">代理时阻止 WebRTC 泄露</string>
     <string name="settings_incognito_secure">无痕模式禁止截屏</string>
     <string name="settings_filter_lists">过滤规则订阅</string>
+    <string name="settings_filter_add">添加订阅</string>
     <string name="settings_site_settings">站点设置</string>
     <string name="settings_clear_data">清除浏览数据</string>
     <string name="settings_clear_history">历史记录</string>
@@ -116,4 +117,5 @@
     <string name="settings_text_zoom_value">%1$d%%</string>
     <string name="settings_text_zoom_preview">网页文字大小预览示例</string>
     <string name="settings_text_zoom_reset">恢复默认 100%</string>
+    <string name="settings_more_options">更多选项</string>
 </resources>

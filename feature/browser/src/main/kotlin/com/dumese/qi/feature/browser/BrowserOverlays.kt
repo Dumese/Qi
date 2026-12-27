@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -50,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.dumese.qi.core.browser.CustomViewState
 import com.dumese.qi.core.common.url.UrlResolver
+import com.dumese.qi.core.designsystem.theme.QiShapes
 
 @Composable
 internal fun SslErrorPage(
@@ -118,8 +118,8 @@ internal fun SslErrorPage(
             exit = shrinkVertically(tween(160)) + fadeOut(tween(120)),
         ) {
             Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = QiShapes.Tile,
+                color = MaterialTheme.colorScheme.surfaceContainer,
                 modifier = Modifier
                     .padding(top = 8.dp)
                     .widthIn(max = 440.dp)
@@ -201,8 +201,8 @@ internal fun LoadErrorPage(
         if (reason.isNotBlank()) {
             Spacer(modifier = Modifier.height(12.dp))
             Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = QiShapes.Compact,
+                color = MaterialTheme.colorScheme.surfaceContainer,
             ) {
                 Text(
                     text = reason,

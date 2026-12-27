@@ -6,25 +6,26 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -33,10 +34,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,7 +43,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,9 +68,17 @@ import com.dumese.qi.core.model.SniffedResource
 import com.dumese.qi.core.proxy.ProxyController
 import com.dumese.qi.core.sniffer.ResourceClassifier
 import com.dumese.qi.core.sniffer.ResourceSniffer
+import com.dumese.qi.core.designsystem.theme.qiListBackdrop
+import com.dumese.qi.core.designsystem.theme.tabularNumbers
+import com.dumese.qi.core.ui.component.ChromePopupMenu
+import com.dumese.qi.core.ui.component.ChromePopupMenuItem
 import com.dumese.qi.core.ui.component.QiEmptyState
+import com.dumese.qi.core.ui.component.QiListItemCard
+import com.dumese.qi.core.ui.component.QiStatusBadge
+import com.dumese.qi.core.ui.component.QiStatusTone
+import com.dumese.qi.core.ui.component.QiTopAppBar
 import com.dumese.qi.core.ui.component.chromeCardPosition
-import com.dumese.qi.core.ui.component.chromeCardShape
+import com.dumese.qi.core.ui.component.qiMaxContentWidth
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -269,17 +274,34 @@ internal fun SnifferRoute(
     val startedText = stringResource(R.string.sniffer_download_started)
     val viewDownloadsText = stringResource(R.string.sniffer_view_downloads)
 
+    fun openPreview(res: SniffedResource, name: String) {
+        if (res.type == ResourceType.Image) {
+            previewImage = res
+        } else {
+            val headersJson = runCatching {
+                Json.encodeToString(res.requestHeaders)
+            }.getOrDefault("{}")
+            onOpenPlayer(
+                PlayerNavKey(
+                    url = res.url,
+                    referer = res.referer,
+                    title = name,
+                    headersJson = headersJson,
+                    isIncognito = uiState.isIncognito,
+                    userAgent = uiState.activeUserAgent,
+                    isAudio = res.type == ResourceType.Audio,
+                ),
+            )
+        }
+    }
+
     QiTheme(incognito = uiState.isIncognito) {
-        val pageBackground = MaterialTheme.colorScheme.surfaceContainer
+        val pageBackground = MaterialTheme.qiListBackdrop
         Scaffold(
             containerColor = pageBackground,
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
-                TopAppBar(
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = pageBackground,
-                        scrolledContainerColor = pageBackground,
-                    ),
+                QiTopAppBar(
                     title = { Text(stringResource(R.string.sniffer_title, uiState.allResources.size)) },
                     navigationIcon = {
                         IconButton(onClick = onBack) {
@@ -295,9 +317,10 @@ internal fun SnifferRoute(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding),
+                    .padding(top = innerPadding.calculateTopPadding()),
             ) {
                 LazyRow(
+                    modifier = Modifier.qiMaxContentWidth(),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -306,7 +329,10 @@ internal fun SnifferRoute(
                             selected = uiState.filter == null,
                             onClick = { viewModel.setFilter(null) },
                             label = {
-                                Text(stringResource(R.string.sniffer_filter_all_count, uiState.allResources.size))
+                                Text(
+                                    text = stringResource(R.string.sniffer_filter_all_count, uiState.allResources.size),
+                                    style = MaterialTheme.typography.labelLarge.tabularNumbers(),
+                                )
                             },
                         )
                     }
@@ -322,132 +348,142 @@ internal fun SnifferRoute(
                             FilterChip(
                                 selected = uiState.filter == type,
                                 onClick = { viewModel.setFilter(type) },
-                                label = { Text(label) },
+                                label = {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelLarge.tabularNumbers(),
+                                    )
+                                },
                             )
                         }
                     }
                 }
 
                 if (uiState.filtered.isEmpty()) {
-                    QiEmptyState(title = stringResource(R.string.sniffer_empty))
+                    QiEmptyState(
+                        title = stringResource(R.string.sniffer_empty),
+                        icon = Icons.Rounded.Sensors,
+                        description = stringResource(R.string.sniffer_empty_desc),
+                        modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding()),
+                    )
                 } else {
                     LazyColumn(
-                        contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp),
+                        contentPadding = PaddingValues(
+                            top = 8.dp,
+                            bottom = innerPadding.calculateBottomPadding() + 28.dp,
+                        ),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .qiMaxContentWidth()
+                            .fillMaxSize(),
                     ) {
                         itemsIndexed(items = uiState.filtered, key = { _, it -> it.url }) { idx, res ->
                             val name = remember(res.url) { ResourceClassifier.extractDisplayName(res.url) }
-                            val shape = chromeCardShape(chromeCardPosition(idx, uiState.filtered.size))
                             val typeLabel = localizedResourceType(res.type)
                             val liveLabel = stringResource(R.string.sniffer_live_badge)
-                            Surface(
-                                shape = shape,
-                                color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp)
-                                    .clip(shape),
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
+                            var showMenu by remember(res.url) { mutableStateOf(false) }
+                            QiListItemCard(
+                                position = chromeCardPosition(idx, uiState.filtered.size),
+                                modifier = Modifier.animateItem(),
+                                minHeight = 64.dp,
+                                contentPadding = PaddingValues(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+                                onClick = { openPreview(res, name) },
+                                leading = {
                                     SnifferLeadingMedia(
                                         resource = res,
                                         loadThumbnail = { viewModel.loadBitmap(res, maxDimPx = 144) },
                                     )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = name,
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        val meta = buildString {
-                                            append(typeLabel)
-                                            if (res.size > 0L) append(" · ${formatResourceSize(res.size)}")
-                                            if (res.variants.isNotEmpty()) {
-                                                val labels = res.variants.mapNotNull { it.resolution.ifBlank { null } }.distinct()
-                                                if (labels.isNotEmpty()) append(" · ${labels.joinToString(" / ")}")
-                                            }
-                                            if (res.isLive) append(" · $liveLabel")
+                                },
+                                trailing = {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        FilledTonalIconButton(
+                                            enabled = !res.isProtected && !res.isLive,
+                                            onClick = { downloadCandidate = res },
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Download,
+                                                contentDescription = stringResource(
+                                                    if (res.isLive) R.string.sniffer_live_no_download
+                                                    else R.string.sniffer_download,
+                                                ),
+                                                modifier = Modifier.size(20.dp),
+                                            )
                                         }
-                                        Text(
-                                            text = meta,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        if (res.isProtected) {
-                                            Surface(
-                                                shape = RoundedCornerShape(6.dp),
-                                                color = MaterialTheme.colorScheme.errorContainer,
-                                                modifier = Modifier.padding(top = 4.dp),
+                                        Box {
+                                            IconButton(onClick = { showMenu = true }) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.MoreVert,
+                                                    contentDescription = stringResource(R.string.sniffer_more_options),
+                                                    modifier = Modifier.size(20.dp),
+                                                )
+                                            }
+                                            ChromePopupMenu(
+                                                expanded = showMenu,
+                                                onDismissRequest = { showMenu = false },
+                                                minWidth = 176.dp,
                                             ) {
-                                                Text(
-                                                    text = stringResource(R.string.sniffer_protected),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onErrorContainer,
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                ChromePopupMenuItem(
+                                                    text = stringResource(R.string.sniffer_preview),
+                                                    leadingIcon = Icons.Rounded.PlayArrow,
+                                                    onClick = {
+                                                        showMenu = false
+                                                        openPreview(res, name)
+                                                    },
+                                                )
+                                                ChromePopupMenuItem(
+                                                    text = stringResource(R.string.sniffer_copy),
+                                                    leadingIcon = Icons.Rounded.ContentCopy,
+                                                    onClick = {
+                                                        showMenu = false
+                                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                                        cm?.setPrimaryClip(ClipData.newPlainText("URL", res.url))
+                                                        scope.launch { snackbarHostState.showSnackbar(copiedText) }
+                                                    },
                                                 )
                                             }
                                         }
                                     }
-                                    IconButton(
-                                        onClick = {
-                                            if (res.type == ResourceType.Image) {
-                                                previewImage = res
-                                            } else {
-                                                val headersJson = runCatching {
-                                                    Json.encodeToString(res.requestHeaders)
-                                                }.getOrDefault("{}")
-                                                onOpenPlayer(
-                                                    PlayerNavKey(
-                                                        url = res.url,
-                                                        referer = res.referer,
-                                                        title = name,
-                                                        headersJson = headersJson,
-                                                        isIncognito = uiState.isIncognito,
-                                                        userAgent = uiState.activeUserAgent,
-                                                        isAudio = res.type == ResourceType.Audio,
-                                                    ),
-                                                )
-                                            }
-                                        },
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.PlayArrow,
-                                            contentDescription = stringResource(R.string.sniffer_preview),
-                                        )
+                                },
+                            ) {
+                                Text(
+                                    text = name,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                val meta = buildString {
+                                    append(typeLabel)
+                                    if (res.size > 0L) append(" · ${formatResourceSize(res.size)}")
+                                    if (res.variants.isNotEmpty()) {
+                                        val labels = res.variants.mapNotNull { it.resolution.ifBlank { null } }.distinct()
+                                        if (labels.isNotEmpty()) append(" · ${labels.joinToString(" / ")}")
                                     }
-                                    IconButton(
-                                        enabled = !res.isProtected && !res.isLive,
-                                        onClick = { downloadCandidate = res },
+                                }
+                                Text(
+                                    text = meta,
+                                    style = MaterialTheme.typography.bodySmall.tabularNumbers(),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (res.isProtected || res.isLive) {
+                                    Row(
+                                        modifier = Modifier.padding(top = 4.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Download,
-                                            contentDescription = stringResource(
-                                                if (res.isLive) R.string.sniffer_live_no_download
-                                                else R.string.sniffer_download,
-                                            ),
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                            cm?.setPrimaryClip(ClipData.newPlainText("URL", res.url))
-                                            scope.launch { snackbarHostState.showSnackbar(copiedText) }
-                                        },
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.ContentCopy,
-                                            contentDescription = stringResource(R.string.sniffer_copy),
-                                        )
+                                        if (res.isProtected) {
+                                            QiStatusBadge(
+                                                text = stringResource(R.string.sniffer_protected),
+                                                tone = QiStatusTone.Danger,
+                                            )
+                                        }
+                                        if (res.isLive) {
+                                            QiStatusBadge(
+                                                text = liveLabel,
+                                                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                                            )
+                                        }
                                     }
                                 }
                             }

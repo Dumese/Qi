@@ -52,7 +52,7 @@
     <string name="browser_location">定位</string>
     <string name="browser_site_adblock_off">本站關閉</string>
     <string name="browser_site_adblock_on">本站開啟</string>
-    <string name="browser_web_dark_short">深色:%1$s</string>
+    <string name="browser_web_dark_mode">網頁深色模式</string>
     <string name="browser_exit">結束</string>
     <plurals name="browser_blocked_count_short">
         <item quantity="other">已攔截 %1$d 項</item>

@@ -23,7 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.PagerState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -34,7 +34,6 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -50,6 +49,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -65,9 +65,14 @@ import com.dumese.qi.core.browser.RecentlyClosedTab
 import com.dumese.qi.core.browser.TabState
 import com.dumese.qi.core.common.url.UrlResolver
 import com.dumese.qi.core.designsystem.component.QiLogo
+import com.dumese.qi.core.designsystem.theme.QiShapes
 import com.dumese.qi.core.ui.component.ChromePopupMenu
 import com.dumese.qi.core.ui.component.ChromePopupMenuItem
+import com.dumese.qi.core.ui.component.QiAlertDialog
+import com.dumese.qi.core.ui.component.QiSearchTopBar
+import com.dumese.qi.core.ui.component.QiSiteAvatar
 import com.dumese.qi.core.ui.component.SiteFavicon
+import com.dumese.qi.core.ui.motion.QiTabCardDefaults
 import kotlin.math.roundToInt
 
 @Composable
@@ -89,7 +94,7 @@ internal fun TabsTopBar(
     val density = LocalDensity.current
     // Classic Chrome Android tab switcher top bar: [ + | (N) Incognito pill | ⋮ ]
     Surface(
-        color = MaterialTheme.colorScheme.surface,
+        color = Color.Transparent,
         modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding(),
@@ -106,8 +111,8 @@ internal fun TabsTopBar(
                 // Chrome 145 filled rounded-square New Tab button on top-left
                 Surface(
                     onClick = { onNewTabClick(uiState.showIncognito) },
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.primary,
+                    shape = QiShapes.TabSwitcherPlus,
+                    color = MaterialTheme.colorScheme.primaryContainer,
                     modifier = Modifier
                         .size(40.dp)
                         .onGloballyPositioned { onPlusButtonPositioned(it.boundsInRoot()) },
@@ -116,7 +121,7 @@ internal fun TabsTopBar(
                         Icon(
                             imageVector = Icons.Rounded.Add,
                             contentDescription = stringResource(R.string.tabs_new_tab),
-                            tint = MaterialTheme.colorScheme.onPrimary,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.size(22.dp),
                         )
                     }
@@ -129,7 +134,7 @@ internal fun TabsTopBar(
                         .coerceIn(0f, pillWidth.toPx())
                 }
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
+                    shape = QiShapes.GroupOuter,
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 ) {
                     Box(modifier = Modifier.padding(3.dp)) {
@@ -140,7 +145,7 @@ internal fun TabsTopBar(
                                 .height(34.dp)
                                 .background(
                                     color = MaterialTheme.colorScheme.surface,
-                                    shape = RoundedCornerShape(17.dp),
+                                    shape = CircleShape,
                                 ),
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -149,7 +154,7 @@ internal fun TabsTopBar(
                                 modifier = Modifier
                                     .width(pillWidth)
                                     .height(34.dp)
-                                    .clip(RoundedCornerShape(17.dp))
+                                    .clip(CircleShape)
                                     .clickable { onSelectPage(0) },
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -163,7 +168,7 @@ internal fun TabsTopBar(
                                             } else {
                                                 MaterialTheme.colorScheme.onSurfaceVariant
                                             },
-                                            shape = RoundedCornerShape(5.dp),
+                                            shape = QiShapes.Favicon,
                                         ),
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -171,6 +176,7 @@ internal fun TabsTopBar(
                                         text = uiState.normalCount.coerceAtMost(99).toString(),
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontWeight = FontWeight.Bold,
+                                            fontFeatureSettings = "tnum",
                                         ),
                                         color = if (normalSelected) {
                                             MaterialTheme.colorScheme.primary
@@ -185,7 +191,7 @@ internal fun TabsTopBar(
                                 modifier = Modifier
                                     .width(pillWidth)
                                     .height(34.dp)
-                                    .clip(RoundedCornerShape(17.dp))
+                                    .clip(CircleShape)
                                     .clickable { onSelectPage(1) },
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
@@ -208,6 +214,7 @@ internal fun TabsTopBar(
                                         text = uiState.incognitoCount.coerceAtMost(99).toString(),
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontWeight = FontWeight.Bold,
+                                            fontFeatureSettings = "tnum",
                                         ),
                                         color = if (incogSelected) {
                                             MaterialTheme.colorScheme.primary
@@ -291,65 +298,17 @@ internal fun TabsTopBar(
                 LaunchedEffect(Unit) {
                     runCatching { focusRequester.requestFocus() }
                 }
-                Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                QiSearchTopBar(
+                    value = uiState.searchQuery,
+                    onValueChange = onSearchQueryChange,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                        .height(44.dp),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(start = 14.dp, end = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                            if (uiState.searchQuery.isEmpty()) {
-                                Text(
-                                    text = stringResource(R.string.tabs_search_hint),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            BasicTextField(
-                                value = uiState.searchQuery,
-                                onValueChange = onSearchQueryChange,
-                                singleLine = true,
-                                textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                ),
-                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .focusRequester(focusRequester),
-                            )
-                        }
-                        IconButton(
-                            onClick = {
-                                if (uiState.searchQuery.isNotEmpty()) onSearchQueryChange("")
-                                else onCloseSearch()
-                            },
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.tabs_search_close),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    }
-                }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    placeholder = stringResource(R.string.tabs_search_hint),
+                    clearContentDescription = stringResource(R.string.tabs_search_close),
+                    onClose = onCloseSearch,
+                    focusRequester = focusRequester,
+                )
             }
             if (uiState.showIncognito && uiState.incognitoIsolationLimited) {
                 Text(
@@ -374,20 +333,24 @@ internal fun TabCard(
     val borderColor = if (isActive) {
         MaterialTheme.colorScheme.primary
     } else {
-        MaterialTheme.colorScheme.outlineVariant
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
     }
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .aspectRatio(0.75f)
-            .clip(RoundedCornerShape(16.dp))
+            .aspectRatio(0.78f)
+            .clip(QiTabCardDefaults.Shape)
             .border(
-                width = if (isActive) 2.dp else 1.dp,
+                width = if (isActive) {
+                    QiTabCardDefaults.ActiveBorderWidth
+                } else {
+                    QiTabCardDefaults.InactiveBorderWidth
+                },
                 color = borderColor,
-                shape = RoundedCornerShape(16.dp),
+                shape = QiTabCardDefaults.Shape,
             )
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
+        shape = QiTabCardDefaults.Shape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -395,7 +358,7 @@ internal fun TabCard(
             val headerBg = if (isActive) {
                 MaterialTheme.colorScheme.primaryContainer
             } else {
-                MaterialTheme.colorScheme.surfaceContainerHighest
+                MaterialTheme.colorScheme.surfaceContainerHigh
             }
             val headerContent = if (isActive) {
                 MaterialTheme.colorScheme.onPrimaryContainer
@@ -410,7 +373,7 @@ internal fun TabCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(36.dp)
+                    .height(QiTabCardDefaults.HeaderHeight)
                     .background(headerBg)
                     .padding(start = 10.dp, end = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -493,7 +456,7 @@ internal fun RecentlyClosedTabsDialog(
     onRestore: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    QiAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.tabs_recently_closed)) },
         text = {
@@ -513,25 +476,17 @@ internal fun RecentlyClosedTabsDialog(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
+                                .animateItem()
+                                .clip(QiShapes.Tile)
                                 .clickable { onRestore(tab.id) }
                                 .padding(vertical = 10.dp, horizontal = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            SiteFavicon(
+                            QiSiteAvatar(
                                 url = tab.url,
-                                isIncognito = false,
-                                modifier = Modifier.size(20.dp),
-                                fallback = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Public,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                },
+                                fallbackIcon = Icons.Rounded.Public,
                             )
-                            Spacer(modifier = Modifier.width(12.dp))
+                            Spacer(modifier = Modifier.width(14.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = tab.title,
@@ -567,7 +522,7 @@ internal fun CloseAllTabsDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    QiAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.tabs_close_all_confirm_title)) },
         text = {

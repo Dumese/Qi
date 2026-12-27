@@ -3,19 +3,19 @@ package com.dumese.qi.feature.browser
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -40,11 +41,12 @@ import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.NorthWest
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -84,9 +86,17 @@ import com.dumese.qi.core.common.url.ResolvedInput
 import com.dumese.qi.core.common.url.UrlResolver
 import com.dumese.qi.core.model.AddressSuggestion
 import com.dumese.qi.core.model.SearchEngine
+import com.dumese.qi.core.designsystem.theme.QiShapes
+import com.dumese.qi.core.designsystem.theme.qiCardContainer
+import com.dumese.qi.core.designsystem.theme.qiListBackdrop
+import com.dumese.qi.core.designsystem.theme.qiPillContainer
+import com.dumese.qi.core.ui.component.ChromeCardPosition
 import com.dumese.qi.core.ui.component.ChromePopupMenu
 import com.dumese.qi.core.ui.component.ChromePopupMenuItem
-import com.dumese.qi.core.ui.component.SiteFavicon
+import com.dumese.qi.core.ui.component.QiAlertDialog
+import com.dumese.qi.core.ui.component.QiListItemCard
+import com.dumese.qi.core.ui.component.QiSiteAvatar
+import com.dumese.qi.core.ui.component.chromeCardPosition
 import kotlin.math.roundToInt
 
 @Composable
@@ -199,8 +209,8 @@ internal fun AddressEditOverlay(
         ) {
             Surface(
                 modifier = Modifier.fillMaxSize(),
-                shape = RoundedCornerShape(percent = 50),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = QiShapes.Pill,
+                color = MaterialTheme.qiPillContainer,
             ) {
                 Row(
                     modifier = Modifier
@@ -209,39 +219,50 @@ internal fun AddressEditOverlay(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .clickable { showEngineMenu = true },
-                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.height(32.dp),
                     ) {
-                        if (isFromNewTab && !bottomToolbar) {
-                            Icon(
-                                imageVector = Icons.Rounded.Search,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier
-                                    .size(20.dp)
-                                    .graphicsLayer { alpha = 1f - glide.value },
-                            )
-                        }
-                        Box(
+                        Surface(
                             modifier = Modifier
-                                .size(26.dp)
-                                .graphicsLayer {
-                                    alpha = if (isFromNewTab && !bottomToolbar) glide.value else 1f
-                                }
-                                .background(
-                                    color = MaterialTheme.colorScheme.surface,
-                                    shape = CircleShape,
-                                ),
-                            contentAlignment = Alignment.Center,
+                                .height(32.dp)
+                                .clip(QiShapes.Pill)
+                                .clickable { showEngineMenu = true },
+                            shape = QiShapes.Pill,
+                            color = MaterialTheme.colorScheme.surface,
                         ) {
-                            Text(
-                                text = activeSearchEngine.name.take(1),
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.primary,
-                            )
+                            Row(
+                                modifier = Modifier.padding(start = 8.dp, end = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    modifier = Modifier.size(18.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (isFromNewTab && !bottomToolbar) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Search,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier
+                                                .size(16.dp)
+                                                .graphicsLayer { alpha = 1f - glide.value },
+                                        )
+                                    }
+                                    Text(
+                                        text = activeSearchEngine.name.take(1),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.graphicsLayer {
+                                            alpha = if (isFromNewTab && !bottomToolbar) glide.value else 1f
+                                        },
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
                         }
                         ChromePopupMenu(
                             expanded = showEngineMenu,
@@ -334,11 +355,11 @@ internal fun AddressEditOverlay(
                     alpha = cAlpha
                     translationY = suggestionSlideMaxPx * (1f - cAlpha)
                 }
-                .padding(horizontal = 12.dp),
+                .padding(horizontal = 16.dp),
             verticalArrangement = if (bottomToolbar) {
-                Arrangement.spacedBy(8.dp, Alignment.Bottom)
+                Arrangement.spacedBy(10.dp, Alignment.Bottom)
             } else {
-                Arrangement.spacedBy(8.dp)
+                Arrangement.spacedBy(10.dp)
             },
         ) {
             if (currentUrl.isNotBlank() && fieldValue.text == currentUrl) {
@@ -361,16 +382,17 @@ internal fun AddressEditOverlay(
 
             if (!clipboardUrl.isNullOrBlank()) {
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = QiShapes.GroupOuter,
+                    color = MaterialTheme.qiCardContainer,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(QiShapes.GroupOuter)
                         .clickable { onSubmit(clipboardUrl) },
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 64.dp)
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -402,44 +424,51 @@ internal fun AddressEditOverlay(
             val trimmedQuery = fieldValue.text.trim()
             val showDirectAction = trimmedQuery.isNotEmpty() && trimmedQuery != currentUrl
             if (showDirectAction || suggestions.isNotEmpty()) {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    modifier = Modifier.fillMaxWidth(),
+                val rowCount = (if (showDirectAction) 1 else 0) + suggestions.size
+                // 底栏模式下 LazyColumn 反向排布，需反转视觉索引以确保顶部上圆角、底部下圆角正确
+                fun visualPosition(logicalIndex: Int): ChromeCardPosition {
+                    val visualIndex = if (bottomToolbar) rowCount - 1 - logicalIndex else logicalIndex
+                    return chromeCardPosition(visualIndex, rowCount)
+                }
+                LazyColumn(
+                    reverseLayout = bottomToolbar,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    LazyColumn(
-                        reverseLayout = bottomToolbar,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 360.dp),
-                    ) {
-                        if (showDirectAction) {
-                            item(key = "__direct_action__") {
-                                DirectActionRow(
-                                    query = trimmedQuery,
-                                    engineName = activeSearchEngine.name,
-                                    onClick = { onSubmit(trimmedQuery) },
-                                )
-                            }
-                        }
-                        items(items = suggestions, key = { it.key }) { item ->
-                            SuggestionItemRow(
-                                item = item,
+                    if (showDirectAction) {
+                        item(key = "__direct_action__") {
+                            DirectActionRow(
+                                position = visualPosition(0),
                                 query = trimmedQuery,
-                                isIncognito = isIncognito,
-                                onClick = { onSubmit(item.url) },
-                                onLongClick = if (item is AddressSuggestion.HistoryItem && item.id > 0L) {
-                                    { deleteCandidate = item }
-                                } else null,
-                                onFill = {
-                                    fieldValue = TextFieldValue(
-                                        text = item.url,
-                                        selection = TextRange(item.url.length),
-                                    )
-                                    onQueryChanged(item.url)
-                                },
+                                engineName = activeSearchEngine.name,
+                                onClick = { onSubmit(trimmedQuery) },
                             )
                         }
+                    }
+                    itemsIndexed(
+                        items = suggestions,
+                        key = { _, item -> item.key },
+                    ) { idx, item ->
+                        SuggestionItemRow(
+                            position = visualPosition((if (showDirectAction) 1 else 0) + idx),
+                            item = item,
+                            query = trimmedQuery,
+                            isIncognito = isIncognito,
+                            onClick = { onSubmit(item.url) },
+                            onLongClick = if (item is AddressSuggestion.HistoryItem && item.id > 0L) {
+                                { deleteCandidate = item }
+                            } else null,
+                            onFill = {
+                                fieldValue = TextFieldValue(
+                                    text = item.url,
+                                    selection = TextRange(item.url.length),
+                                )
+                                onQueryChanged(item.url)
+                            },
+                            modifier = Modifier.animateItem(),
+                        )
                     }
                 }
             }
@@ -453,7 +482,7 @@ internal fun AddressEditOverlay(
                 val p = glide.value
                 alpha = if (isVisibleNow) (p / 0.06f).coerceIn(0f, 1f) else (p / 0.22f).coerceIn(0f, 1f)
             }
-            .background(MaterialTheme.colorScheme.surface)
+            .background(MaterialTheme.qiListBackdrop)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -479,7 +508,7 @@ internal fun AddressEditOverlay(
     }
 
     deleteCandidate?.let { target ->
-        AlertDialog(
+        QiAlertDialog(
             onDismissRequest = { deleteCandidate = null },
             title = { Text(stringResource(R.string.browser_remove_suggestion_title)) },
             text = {
@@ -517,30 +546,24 @@ private fun CurrentUrlHeaderCard(
     onShare: () -> Unit,
     onEdit: () -> Unit,
 ) {
+    var showMenu by remember { mutableStateOf(false) }
     Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = QiShapes.GroupOuter,
+        color = MaterialTheme.qiCardContainer,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                .padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SiteFavicon(
+            QiSiteAvatar(
                 url = url,
                 isIncognito = isIncognito,
-                modifier = Modifier.size(20.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Public,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-            Spacer(modifier = Modifier.width(12.dp))
+                fallbackIcon = Icons.Rounded.Public,
+            )
+            Spacer(modifier = Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title.ifBlank { UrlResolver.extractHost(url) },
@@ -557,13 +580,6 @@ private fun CurrentUrlHeaderCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            IconButton(onClick = onShare, modifier = Modifier.size(40.dp)) {
-                Icon(
-                    imageVector = Icons.Rounded.Share,
-                    contentDescription = stringResource(R.string.browser_share),
-                    modifier = Modifier.size(18.dp),
-                )
-            }
             IconButton(onClick = onCopy, modifier = Modifier.size(40.dp)) {
                 Icon(
                     imageVector = Icons.Rounded.ContentCopy,
@@ -571,12 +587,36 @@ private fun CurrentUrlHeaderCard(
                     modifier = Modifier.size(18.dp),
                 )
             }
-            IconButton(onClick = onEdit, modifier = Modifier.size(40.dp)) {
-                Icon(
-                    imageVector = Icons.Rounded.Edit,
-                    contentDescription = stringResource(R.string.browser_edit),
-                    modifier = Modifier.size(18.dp),
-                )
+            Box {
+                IconButton(onClick = { showMenu = true }, modifier = Modifier.size(40.dp)) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = stringResource(R.string.browser_more),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                ChromePopupMenu(
+                    expanded = showMenu,
+                    onDismissRequest = { showMenu = false },
+                    minWidth = 168.dp,
+                ) {
+                    ChromePopupMenuItem(
+                        text = stringResource(R.string.browser_share),
+                        leadingIcon = Icons.Rounded.Share,
+                        onClick = {
+                            showMenu = false
+                            onShare()
+                        },
+                    )
+                    ChromePopupMenuItem(
+                        text = stringResource(R.string.browser_edit),
+                        leadingIcon = Icons.Rounded.Edit,
+                        onClick = {
+                            showMenu = false
+                            onEdit()
+                        },
+                    )
+                }
             }
         }
     }
@@ -584,127 +624,112 @@ private fun CurrentUrlHeaderCard(
 
 @Composable
 private fun DirectActionRow(
+    position: ChromeCardPosition,
     query: String,
     engineName: String,
     onClick: () -> Unit,
 ) {
     val resolved = remember(query) { UrlResolver.resolve(query) }
     val isUrl = resolved is ResolvedInput.Url
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    QiListItemCard(
+        position = position,
+        horizontalInset = 0.dp,
+        minHeight = 64.dp,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        onClick = onClick,
+        leading = {
+            QiSiteAvatar(
+                url = if (isUrl) (resolved as ResolvedInput.Url).url else "",
+                fallbackIcon = if (isUrl) Icons.Rounded.Public else Icons.Rounded.Search,
+            )
+        },
     ) {
-        Box(
-            modifier = Modifier
-                .size(28.dp)
-                .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = if (isUrl) Icons.Rounded.Public else Icons.Rounded.Search,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.size(16.dp),
-            )
-        }
-        Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = if (isUrl) {
-                    (resolved as ResolvedInput.Url).url
-                } else {
-                    query
-                },
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = if (isUrl) {
-                    stringResource(R.string.browser_open_url_action)
-                } else {
-                    stringResource(R.string.browser_search_with_engine, engineName)
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        Text(
+            text = if (isUrl) {
+                (resolved as ResolvedInput.Url).url
+            } else {
+                query
+            },
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = if (isUrl) {
+                stringResource(R.string.browser_open_url_action)
+            } else {
+                stringResource(R.string.browser_search_with_engine, engineName)
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SuggestionItemRow(
+    position: ChromeCardPosition,
     item: AddressSuggestion,
     query: String,
     isIncognito: Boolean,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
     onFill: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val highlightColor = MaterialTheme.colorScheme.primary
     val titleText = remember(item.title, query, highlightColor) {
         highlightMatch(item.title, query, highlightColor)
     }
     val urlText = remember(item.url, query, highlightColor) {
-        highlightMatch(item.url, query, highlightColor)
+        highlightMatch(UrlResolver.displayUrl(item.url), query, highlightColor)
     }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick,
-            )
-            .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        SiteFavicon(
-            url = item.url,
-            isIncognito = isIncognito,
-            modifier = Modifier.size(20.dp),
-        ) {
-            Icon(
-                imageVector = when (item) {
+    QiListItemCard(
+        position = position,
+        modifier = modifier,
+        horizontalInset = 0.dp,
+        minHeight = 64.dp,
+        contentPadding = PaddingValues(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+        onClick = onClick,
+        onLongClick = onLongClick,
+        leading = {
+            QiSiteAvatar(
+                url = item.url,
+                isIncognito = isIncognito,
+                fallbackIcon = when (item) {
                     is AddressSuggestion.BookmarkItem -> Icons.Rounded.Bookmark
                     is AddressSuggestion.HistoryItem -> Icons.Rounded.History
                 },
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp),
             )
-        }
-        Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = titleText,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = urlText,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        IconButton(onClick = onFill) {
-            Icon(
-                imageVector = Icons.Rounded.NorthWest,
-                contentDescription = stringResource(R.string.browser_edit),
-                modifier = Modifier.size(18.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        },
+        trailing = {
+            IconButton(onClick = onFill, modifier = Modifier.size(40.dp)) {
+                Icon(
+                    imageVector = Icons.Rounded.NorthWest,
+                    contentDescription = stringResource(R.string.browser_edit),
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+    ) {
+        Text(
+            text = titleText,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = urlText,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

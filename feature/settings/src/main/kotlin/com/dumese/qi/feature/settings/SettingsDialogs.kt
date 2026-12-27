@@ -7,13 +7,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,6 +45,9 @@ import com.dumese.qi.core.model.BackupPayload
 import com.dumese.qi.core.model.ClearDataType
 import com.dumese.qi.core.model.ClearTimeRange
 import com.dumese.qi.core.model.SearchEngine
+import com.dumese.qi.core.designsystem.theme.tabularNumbers
+import com.dumese.qi.core.ui.component.QiAlertDialog
+import com.dumese.qi.core.ui.component.QiModalBottomSheet
 
 private const val MAX_CRASH_LOG_SHARE_CHARS = 100_000
 
@@ -53,7 +60,7 @@ internal fun SearchEnginePickerDialog(
     onDeleteCustom: (Long) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    QiAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.settings_search_engine)) },
         text = {
@@ -95,6 +102,7 @@ internal fun SearchEnginePickerDialog(
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AddSearchEngineDialog(
     onConfirm: (name: String, template: String) -> Unit,
@@ -104,42 +112,61 @@ internal fun AddSearchEngineDialog(
     var template by remember { mutableStateOf("https://") }
     val templateValid = template.contains("%s") &&
         (template.startsWith("http://", ignoreCase = true) || template.startsWith("https://", ignoreCase = true))
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.settings_custom_engine_add)) },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+    QiModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .imePadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.settings_custom_engine_add),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text(stringResource(R.string.settings_custom_engine_name)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = template,
+                onValueChange = { template = it },
+                label = { Text(stringResource(R.string.settings_custom_engine_template)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text(stringResource(R.string.settings_custom_engine_name)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = template,
-                    onValueChange = { template = it },
-                    label = { Text(stringResource(R.string.settings_custom_engine_template)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(stringResource(R.string.settings_cancel))
+                }
+                Button(
+                    onClick = { onConfirm(name, template) },
+                    enabled = name.isNotBlank() && templateValid,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(stringResource(R.string.settings_ok))
+                }
             }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onConfirm(name, template) },
-                enabled = name.isNotBlank() && templateValid,
-            ) { Text(stringResource(R.string.settings_ok)) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.settings_cancel)) }
-        },
-    )
+        }
+    }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ClearBrowsingDataDialog(
     onConfirm: (ClearTimeRange, Boolean, Boolean, Boolean, Boolean) -> Unit,
@@ -151,74 +178,92 @@ internal fun ClearBrowsingDataDialog(
     var clearCache by remember { mutableStateOf(false) }
     var clearDownloads by remember { mutableStateOf(false) }
     val hasSelection = clearHistory || clearCookies || clearCache || clearDownloads
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.settings_clear_data)) },
-        text = {
-            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                ClearTimeRange.entries.forEach { range ->
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .selectable(
-                                selected = selectedRange == range,
-                                onClick = { selectedRange = range },
-                                role = Role.RadioButton,
-                            ),
-                    ) {
-                        RadioButton(selected = selectedRange == range, onClick = null)
-                        Text(clearTimeRangeLabel(range), modifier = Modifier.padding(start = 8.dp))
-                    }
-                }
-                HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
-                AccessibleCheckboxRow(
-                    label = stringResource(R.string.settings_clear_history),
-                    checked = clearHistory,
-                    onCheckedChange = { clearHistory = it },
-                )
-                AccessibleCheckboxRow(
-                    label = stringResource(R.string.settings_clear_cookies),
-                    checked = clearCookies,
-                    onCheckedChange = { clearCookies = it },
-                )
-                AccessibleCheckboxRow(
-                    label = stringResource(R.string.settings_clear_cache),
-                    checked = clearCache,
-                    onCheckedChange = { clearCache = it },
-                )
-                AccessibleCheckboxRow(
-                    label = stringResource(R.string.settings_clear_downloads),
-                    checked = clearDownloads,
-                    onCheckedChange = { clearDownloads = it },
-                )
-                if (selectedRange != ClearTimeRange.All && (clearCookies || clearCache)) {
-                    Text(
-                        text = stringResource(R.string.settings_clear_cookies_all_time_note),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 6.dp),
-                    )
+    QiModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 24.dp)
+                .navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.settings_clear_data),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(bottom = 4.dp),
+            )
+            ClearTimeRange.entries.forEach { range ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .selectable(
+                            selected = selectedRange == range,
+                            onClick = { selectedRange = range },
+                            role = Role.RadioButton,
+                        ),
+                ) {
+                    RadioButton(selected = selectedRange == range, onClick = null)
+                    Text(clearTimeRangeLabel(range), modifier = Modifier.padding(start = 8.dp))
                 }
             }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = hasSelection,
-                onClick = { onConfirm(selectedRange, clearHistory, clearCookies, clearCache, clearDownloads) },
+            HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+            AccessibleCheckboxRow(
+                label = stringResource(R.string.settings_clear_history),
+                checked = clearHistory,
+                onCheckedChange = { clearHistory = it },
+            )
+            AccessibleCheckboxRow(
+                label = stringResource(R.string.settings_clear_cookies),
+                checked = clearCookies,
+                onCheckedChange = { clearCookies = it },
+            )
+            AccessibleCheckboxRow(
+                label = stringResource(R.string.settings_clear_cache),
+                checked = clearCache,
+                onCheckedChange = { clearCache = it },
+            )
+            AccessibleCheckboxRow(
+                label = stringResource(R.string.settings_clear_downloads),
+                checked = clearDownloads,
+                onCheckedChange = { clearDownloads = it },
+            )
+            if (selectedRange != ClearTimeRange.All && (clearCookies || clearCache)) {
+                Text(
+                    text = stringResource(R.string.settings_clear_cookies_all_time_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(stringResource(R.string.settings_clear_confirm))
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(stringResource(R.string.settings_cancel))
+                }
+                Button(
+                    enabled = hasSelection,
+                    onClick = { onConfirm(selectedRange, clearHistory, clearCookies, clearCache, clearDownloads) },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(stringResource(R.string.settings_clear_confirm))
+                }
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.settings_cancel))
-            }
-        },
-    )
+        }
+    }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ClearOnExitDialog(
     initialSelection: Set<ClearDataType>,
@@ -226,28 +271,51 @@ internal fun ClearOnExitDialog(
     onDismiss: () -> Unit,
 ) {
     var selected by remember(initialSelection) { mutableStateOf(initialSelection) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.settings_clear_on_exit)) },
-        text = {
-            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                ClearDataType.entries.forEach { type ->
-                    val checked = type in selected
-                    AccessibleCheckboxRow(
-                        label = clearDataTypeLabel(type),
-                        checked = checked,
-                        onCheckedChange = { on -> selected = if (on) selected + type else selected - type },
-                    )
+    QiModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 24.dp)
+                .navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.settings_clear_on_exit),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(bottom = 4.dp),
+            )
+            ClearDataType.entries.forEach { type ->
+                val checked = type in selected
+                AccessibleCheckboxRow(
+                    label = clearDataTypeLabel(type),
+                    checked = checked,
+                    onCheckedChange = { on -> selected = if (on) selected + type else selected - type },
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(stringResource(R.string.settings_cancel))
+                }
+                Button(
+                    onClick = { onConfirm(selected) },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(stringResource(R.string.settings_ok))
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = { onConfirm(selected) }) { Text(stringResource(R.string.settings_ok)) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.settings_cancel)) }
-        },
-    )
+        }
+    }
 }
 
 @Composable
@@ -259,7 +327,7 @@ internal fun AboutQiDialog(
     val crashLogs = remember {
         CrashLogger.listLogs(context).sortedByDescending { it.lastModified() }
     }
-    AlertDialog(
+    QiAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.settings_about_title)) },
         text = {
@@ -288,12 +356,17 @@ internal fun AboutQiDialog(
                             CrashLogger.clearLogs(context)
                             onDismiss()
                         },
-                    ) { Text(stringResource(R.string.settings_clear_confirm)) }
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_clear_confirm),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                 }
             }
         } else null,
         confirmButton = {
-            TextButton(onClick = onDismiss) {
+            FilledTonalButton(onClick = onDismiss) {
                 Text(stringResource(R.string.settings_ok))
             }
         },
@@ -305,12 +378,12 @@ internal fun ProxyExportWarningDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    QiAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.settings_export_backup)) },
         text = { Text(stringResource(R.string.settings_backup_proxy_warning)) },
         confirmButton = {
-            TextButton(onClick = onConfirm) { Text(stringResource(R.string.settings_ok)) }
+            FilledTonalButton(onClick = onConfirm) { Text(stringResource(R.string.settings_ok)) }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.settings_cancel)) }
@@ -325,7 +398,7 @@ internal fun ImportBackupSummaryDialog(
     onDismiss: () -> Unit,
 ) {
     var replaceExisting by remember { mutableStateOf(false) }
-    AlertDialog(
+    QiAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.settings_import_backup)) },
         text = {
@@ -353,7 +426,7 @@ internal fun ImportBackupSummaryDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onConfirm(replaceExisting) }) { Text(stringResource(R.string.settings_ok)) }
+            FilledTonalButton(onClick = { onConfirm(replaceExisting) }) { Text(stringResource(R.string.settings_ok)) }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.settings_cancel)) }
@@ -361,6 +434,7 @@ internal fun ImportBackupSummaryDialog(
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun TextZoomDialog(
     initialZoom: Int,
@@ -368,40 +442,66 @@ internal fun TextZoomDialog(
     onDismiss: () -> Unit,
 ) {
     var zoom by remember { mutableIntStateOf(initialZoom.coerceIn(50, 200)) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.settings_text_zoom)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    text = stringResource(R.string.settings_text_zoom_value, zoom),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                Slider(
-                    value = zoom.toFloat(),
-                    onValueChange = { raw -> zoom = (raw / 10f).roundToInt() * 10 },
-                    valueRange = 50f..200f,
-                    steps = 14,
-                )
-                Text(
-                    text = stringResource(R.string.settings_text_zoom_preview),
+    QiModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 24.dp)
+                .navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.settings_text_zoom),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = stringResource(R.string.settings_text_zoom_value, zoom),
+                style = MaterialTheme.typography.titleMedium.tabularNumbers(),
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            Slider(
+                value = zoom.toFloat(),
+                onValueChange = { raw -> zoom = (raw / 10f).roundToInt() * 10 },
+                valueRange = 50f..200f,
+                steps = 14,
+            )
+            Text(
+                text = stringResource(R.string.settings_text_zoom_preview),
+                style = MaterialTheme.typography.bodyMedium.copy(
                     fontSize = (14f * zoom / 100f).sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                    lineHeight = (20f * zoom / 100f).sp,
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            TextButton(
+                onClick = { zoom = 100 },
+                enabled = zoom != 100,
+            ) {
+                Text(stringResource(R.string.settings_text_zoom_reset))
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 TextButton(
-                    onClick = { zoom = 100 },
-                    enabled = zoom != 100,
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
                 ) {
-                    Text(stringResource(R.string.settings_text_zoom_reset))
+                    Text(stringResource(R.string.settings_cancel))
+                }
+                Button(
+                    onClick = { onConfirm(zoom) },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(stringResource(R.string.settings_ok))
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = { onConfirm(zoom) }) { Text(stringResource(R.string.settings_ok)) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.settings_cancel)) }
-        },
-    )
+        }
+    }
 }

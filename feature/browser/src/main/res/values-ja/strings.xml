@@ -52,7 +52,7 @@
     <string name="browser_location">位置情報</string>
     <string name="browser_site_adblock_off">このサイトで無効</string>
     <string name="browser_site_adblock_on">このサイトで有効</string>
-    <string name="browser_web_dark_short">ダーク:%1$s</string>
+    <string name="browser_web_dark_mode">Web ダークモード</string>
     <string name="browser_exit">終了</string>
     <plurals name="browser_blocked_count_short">
         <item quantity="other">%1$d 件ブロック</item>

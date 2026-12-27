@@ -19,8 +19,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
@@ -44,10 +42,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,11 +51,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -75,10 +66,15 @@ import com.dumese.qi.core.common.url.ResolvedInput
 import com.dumese.qi.core.common.url.UrlResolver
 import com.dumese.qi.core.data.repository.BookmarkRepository
 import com.dumese.qi.core.model.Bookmark
+import com.dumese.qi.core.designsystem.theme.QiShapes
+import com.dumese.qi.core.designsystem.theme.qiListBackdrop
 import com.dumese.qi.core.ui.component.ChromePopupMenu
 import com.dumese.qi.core.ui.component.ChromePopupMenuItem
 import com.dumese.qi.core.ui.component.QiEmptyState
+import com.dumese.qi.core.ui.component.QiSearchTopBar
+import com.dumese.qi.core.ui.component.QiTopAppBar
 import com.dumese.qi.core.ui.component.chromeCardPosition
+import com.dumese.qi.core.ui.component.qiMaxContentWidth
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -376,14 +372,19 @@ internal fun BookmarksRoute(
         }
     }
 
-    val pageBackground = MaterialTheme.colorScheme.surfaceContainer
+    val pageBackground = MaterialTheme.qiListBackdrop
     Scaffold(
         containerColor = pageBackground,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
             if (!inSelectionMode && !uiState.isSearching) {
                 Box {
-                    FloatingActionButton(onClick = { showFabMenu = true }) {
+                    FloatingActionButton(
+                        onClick = { showFabMenu = true },
+                        shape = QiShapes.Card,
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.Add,
                             contentDescription = stringResource(R.string.bookmarks_add),
@@ -415,11 +416,12 @@ internal fun BookmarksRoute(
             }
         },
         topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = pageBackground,
-                    scrolledContainerColor = pageBackground,
-                ),
+            QiTopAppBar(
+                containerColor = if (inSelectionMode) {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                } else {
+                    pageBackground
+                },
                 title = {
                     when {
                         inSelectionMode -> {
@@ -436,22 +438,14 @@ internal fun BookmarksRoute(
                                 label = "bookmarks_search_title",
                             ) { searching ->
                                 if (searching) {
-                                    TextField(
+                                    QiSearchTopBar(
                                         value = uiState.searchQuery,
                                         onValueChange = viewModel::updateSearchQuery,
-                                        placeholder = { Text(stringResource(R.string.bookmarks_search_hint)) },
-                                        singleLine = true,
-                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                        keyboardActions = KeyboardActions(onSearch = { keyboardController?.hide() }),
-                                        colors = TextFieldDefaults.colors(
-                                            focusedContainerColor = Color.Transparent,
-                                            unfocusedContainerColor = Color.Transparent,
-                                            focusedIndicatorColor = Color.Transparent,
-                                            unfocusedIndicatorColor = Color.Transparent,
-                                        ),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .focusRequester(searchFocusRequester),
+                                        placeholder = stringResource(R.string.bookmarks_search_hint),
+                                        clearContentDescription = stringResource(R.string.bookmarks_close_search),
+                                        onSearch = { keyboardController?.hide() },
+                                        onClose = viewModel::closeSearch,
+                                        focusRequester = searchFocusRequester,
                                     )
                                 } else {
                                     Text(
@@ -511,22 +505,7 @@ internal fun BookmarksRoute(
                                 )
                             }
                         }
-                        uiState.isSearching -> {
-                            IconButton(
-                                onClick = {
-                                    if (uiState.searchQuery.isNotEmpty()) {
-                                        viewModel.updateSearchQuery("")
-                                    } else {
-                                        viewModel.closeSearch()
-                                    }
-                                },
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = stringResource(R.string.bookmarks_close_search),
-                                )
-                            }
-                        }
+                        uiState.isSearching -> Unit
                         else -> {
                             IconButton(onClick = viewModel::startSearch) {
                                 Icon(
@@ -543,7 +522,7 @@ internal fun BookmarksRoute(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
+                .padding(top = innerPadding.calculateTopPadding())
                 .imePadding(),
         ) {
             if (!uiState.isSearching && uiState.breadcrumbs.isNotEmpty()) {
@@ -593,11 +572,17 @@ internal fun BookmarksRoute(
                         stringResource(R.string.bookmarks_empty)
                     },
                     icon = if (uiState.isSearching) Icons.Rounded.Search else Icons.Rounded.BookmarkBorder,
+                    modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding()),
                 )
             } else {
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(top = 8.dp, bottom = 88.dp),
+                    modifier = Modifier
+                        .qiMaxContentWidth()
+                        .fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        top = 8.dp,
+                        bottom = innerPadding.calculateBottomPadding() + 88.dp,
+                    ),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     itemsIndexed(items = uiState.items, key = { _, item -> item.id }) { idx, item ->

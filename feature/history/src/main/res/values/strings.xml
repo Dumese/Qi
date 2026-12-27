@@ -27,4 +27,5 @@
     <string name="history_select">Select</string>
     <string name="history_delete_selected_title">Delete selected history?</string>
     <string name="history_delete_selected_message">Delete %1$d selected history items?</string>
+    <string name="history_more_options">More options</string>
 </resources>

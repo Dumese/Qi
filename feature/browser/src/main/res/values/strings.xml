@@ -60,7 +60,7 @@
     <string name="browser_location">Location</string>
     <string name="browser_site_adblock_off">Disable here</string>
     <string name="browser_site_adblock_on">Enable here</string>
-    <string name="browser_web_dark_short">Dark: %1$s</string>
+    <string name="browser_web_dark_mode">Web dark mode</string>
     <string name="browser_exit">Exit</string>
     <string name="browser_returned_home">Returned to start page</string>
     <string name="browser_undo">Undo</string>

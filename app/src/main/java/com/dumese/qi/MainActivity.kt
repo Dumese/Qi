@@ -1,5 +1,6 @@
 package com.dumese.qi
 
+import android.app.Activity
 import android.app.SearchManager
 import android.content.ComponentCallbacks2
 import android.content.Intent
@@ -71,11 +72,14 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import com.dumese.qi.core.ui.motion.LocalTabSwitcherTransition
+import com.dumese.qi.core.ui.motion.QiTabCardDefaults
 import com.dumese.qi.core.ui.motion.TabSwitcherTransitionController
 import com.dumese.qi.core.ui.motion.TabTransitionSpec
 import kotlin.math.roundToInt
@@ -87,7 +91,9 @@ import com.dumese.qi.core.browser.TabManager
 import com.dumese.qi.core.common.url.UrlResolver
 import com.dumese.qi.core.data.repository.SearchEngineRepository
 import com.dumese.qi.core.data.repository.UserSettingsRepository
+import com.dumese.qi.core.designsystem.theme.LocalQiThemeConfig
 import com.dumese.qi.core.designsystem.theme.QiTheme
+import com.dumese.qi.core.designsystem.theme.QiShapes
 import com.dumese.qi.core.download.DownloadService
 import com.dumese.qi.core.model.SearchEngine
 import com.dumese.qi.core.model.ThemeMode
@@ -287,6 +293,23 @@ private fun QiApp(
         }
     }
     val context = androidx.compose.ui.platform.LocalContext.current
+    val rootView = LocalView.current
+    val currentRoute = backStack.lastOrNull()
+    val appDarkTheme = LocalQiThemeConfig.current.darkTheme == true
+    val isStandardThemedRoute = currentRoute != BrowserNavKey &&
+        currentRoute != TabsNavKey &&
+        currentRoute != SnifferNavKey &&
+        currentRoute !is PlayerNavKey
+
+    // 从网页主题色或无痕浏览器页跳转至二级页时，按应用主题即时恢复系统栏图标明暗
+    LaunchedEffect(currentRoute, appDarkTheme) {
+        if (isStandardThemedRoute) {
+            val window = (context as? Activity)?.window ?: return@LaunchedEffect
+            val controller = WindowCompat.getInsetsController(window, rootView)
+            controller.isAppearanceLightStatusBars = !appDarkTheme
+            controller.isAppearanceLightNavigationBars = !appDarkTheme
+        }
+    }
 
     LaunchedEffect(pendingIntent) {
         val event = pendingIntent ?: return@LaunchedEffect
@@ -393,6 +416,7 @@ private fun QiApp(
         },
         entryProvider = entryProvider {
             browserEntries(
+                isSystemBarsActive = { backStack.lastOrNull() == BrowserNavKey },
                 onOpenTabs = { backStack.add(TabsNavKey) },
                 onOpenBookmarks = { backStack.add(BookmarksNavKey) },
                 onOpenHistory = { backStack.add(HistoryNavKey) },
@@ -519,7 +543,7 @@ private fun TabSwitcherTransitionOverlay(
     val statusBarTopPx = WindowInsets.statusBars.getTop(density).toFloat()
     val statusBarTopDp = with(density) { statusBarTopPx.toDp() }
     val navBarBottomDp = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
-    val headerHeightPx = with(density) { 36.dp.toPx() }
+    val headerHeightPx = with(density) { QiTabCardDefaults.HeaderHeight.toPx() }
     val t = progress.value
     val frac = if (spec.isShrinking) t else (1f - t)
 
@@ -530,8 +554,20 @@ private fun TabSwitcherTransitionOverlay(
 
     val widthDp = with(density) { (right - left).coerceAtLeast(1f).toDp() }
     val heightDp = with(density) { (bottom - top).coerceAtLeast(1f).toDp() }
-    val cornerRadius = lerp(0.dp, if (spec.isNewFromPlus) 12.dp else 16.dp, frac)
-    val borderWidth = if (spec.isNewFromPlus) 0.dp else lerp(0.dp, 2.5.dp, frac)
+    val cornerRadius = lerp(
+        0.dp,
+        if (spec.isNewFromPlus) {
+            QiTabCardDefaults.NewTabFromPlusCornerRadius
+        } else {
+            QiTabCardDefaults.CornerRadius
+        },
+        frac,
+    )
+    val borderWidth = if (spec.isNewFromPlus) {
+        0.dp
+    } else {
+        lerp(0.dp, QiTabCardDefaults.ActiveBorderWidth, frac)
+    }
     // Chrome 145: 展开时蓝色卡片标题栏在第 1-2 帧快速淡出，缩小进入标签页时后半段再浮现
     val headerAlpha = when {
         spec.isNewFromPlus -> 0f
@@ -546,7 +582,7 @@ private fun TabSwitcherTransitionOverlay(
     }
     val cardHeaderHeightDp = with(density) { (headerHeightPx * frac).toDp() }
 
-    QiTheme(incognito = spec.isIncognito) {
+    QiTheme(incognito = spec.isIncognito, syncSystemBars = false) {
         Box(modifier = Modifier.fillMaxSize()) {
             // 与 Chrome 145 一致：缩放途中同步交叉淡化工具栏，位置跟随用户设置
             if (browserTopBarAlpha > 0.01f) {
@@ -578,7 +614,7 @@ private fun TabSwitcherTransitionOverlay(
                                         .border(
                                             width = 1.8.dp,
                                             color = MaterialTheme.colorScheme.onSurface,
-                                            shape = RoundedCornerShape(6.dp),
+                                            shape = QiShapes.Favicon,
                                         ),
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -586,6 +622,7 @@ private fun TabSwitcherTransitionOverlay(
                                         text = spec.displayedTabCount.coerceAtLeast(1).coerceAtMost(99).toString(),
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontWeight = FontWeight.Bold,
+                                            fontFeatureSettings = "tnum",
                                         ),
                                         color = MaterialTheme.colorScheme.onSurface,
                                     )
@@ -666,7 +703,7 @@ private fun TabSwitcherTransitionOverlay(
                                 .fillMaxWidth()
                                 .height(cardHeaderHeightDp)
                                 .graphicsLayer { alpha = headerAlpha }
-                                .background(MaterialTheme.colorScheme.primary)
+                                .background(MaterialTheme.colorScheme.primaryContainer)
                                 .padding(start = 10.dp, end = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -682,7 +719,7 @@ private fun TabSwitcherTransitionOverlay(
                                         Icons.Rounded.Public
                                     },
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.9f),
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.9f),
                                     modifier = Modifier.size(15.dp),
                                 )
                             }
@@ -690,7 +727,7 @@ private fun TabSwitcherTransitionOverlay(
                             Text(
                                 text = spec.title.ifBlank { "Qi" },
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onPrimary,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
@@ -702,7 +739,7 @@ private fun TabSwitcherTransitionOverlay(
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.9f),
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.9f),
                                     modifier = Modifier.size(16.dp),
                                 )
                             }

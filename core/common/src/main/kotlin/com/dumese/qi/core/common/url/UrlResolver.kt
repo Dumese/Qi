@@ -27,6 +27,7 @@ object UrlResolver {
     )
 
     private val SCHEME_REGEX = Regex("^([a-zA-Z][a-zA-Z0-9+.-]*):(.*)$", RegexOption.DOT_MATCHES_ALL)
+    private val DISPLAY_SCHEME_REGEX = Regex("^(?i)https?://")
     private val IPV4_REGEX = Regex("^((25[0-5]|2[0-4]\\d|[01]?\\d\\d?)\\.){3}(25[0-5]|2[0-4]\\d|[01]?\\d\\d?)$")
     private val DOMAIN_LABEL_REGEX = Regex("^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
     private val HOST_PORT_PATH_REGEX = Regex("^([^/?#]+)(?:([/?#].*))?$")
@@ -119,6 +120,17 @@ object UrlResolver {
             }
         }
         return runCatching { URI(trimmed).host?.removePrefix("www.") }.getOrNull() ?: url
+    }
+
+    /**
+     * 列表副标题的降噪网址：去掉 https:// / http:// 与末尾斜杠，
+     * 优先展示 host + 精简路径。仅地址编辑框、长按菜单与 SSL 详情保留完整 URL。
+     */
+    fun displayUrl(url: String): String {
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) return ""
+        val withoutScheme = trimmed.replace(DISPLAY_SCHEME_REGEX, "")
+        return withoutScheme.trimEnd('/').ifBlank { trimmed }
     }
 
     private fun normalizeExplicitHttpUrl(raw: String): String? {

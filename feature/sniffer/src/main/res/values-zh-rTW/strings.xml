@@ -32,4 +32,6 @@
     <string name="sniffer_resize_fill">拉伸</string>
     <string name="sniffer_player_error">播放失敗</string>
     <string name="sniffer_retry">重試</string>
+    <string name="sniffer_empty_desc">播放影片或瀏覽網頁後，嗅探到的媒體資源會顯示在這裡。</string>
+    <string name="sniffer_more_options">更多選項</string>
 </resources>

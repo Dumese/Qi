@@ -21,7 +21,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Tab
@@ -73,6 +72,7 @@ import com.dumese.qi.core.browser.TabManager
 import com.dumese.qi.core.browser.TabState
 import com.dumese.qi.core.common.url.UrlResolver
 import com.dumese.qi.core.designsystem.theme.QiTheme
+import com.dumese.qi.core.designsystem.theme.QiShapes
 import com.dumese.qi.core.ui.component.QiEmptyState
 import com.dumese.qi.core.ui.motion.LocalTabSwitcherTransition
 import com.dumese.qi.core.ui.motion.TabTransitionSpec
@@ -400,8 +400,10 @@ internal fun TabsRoute(
         }
     }
 
+    // 在进入无痕主题前捕获常规主题的 surface，保证普通 ↔ 无痕双向滑动全程平滑无闪白
+    val regularSurface = MaterialTheme.colorScheme.surface
     QiTheme(incognito = uiState.showIncognito) {
-        val normalBg = MaterialTheme.colorScheme.surface
+        val normalBg = regularSurface
         Scaffold(
             modifier = Modifier.drawBehind {
                 val pagerFraction = (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 1f)
@@ -409,7 +411,7 @@ internal fun TabsRoute(
                     lerp(
                         start = normalBg,
                         stop = IncognitoBackground,
-                        fraction = if (uiState.showIncognito) 1f else pagerFraction,
+                        fraction = pagerFraction,
                     ),
                 )
             },
@@ -447,8 +449,7 @@ internal fun TabsRoute(
                 state = pagerState,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding)
-                    .navigationBarsPadding(),
+                    .padding(top = innerPadding.calculateTopPadding()),
             ) { page ->
                 val isIncognitoPage = page == 1
                 val pageItems = if (isIncognitoPage) uiState.incognitoItems else uiState.normalItems
@@ -466,11 +467,17 @@ internal fun TabsRoute(
                             null
                         },
                         icon = if (isIncognitoPage) Icons.Rounded.VisibilityOff else Icons.Rounded.Tab,
+                        modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding()),
                     )
                 } else {
                     LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 160.dp),
-                        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 24.dp),
+                        columns = GridCells.Adaptive(minSize = 152.dp),
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 8.dp,
+                            bottom = innerPadding.calculateBottomPadding() + 28.dp,
+                        ),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.fillMaxSize(),
@@ -512,7 +519,7 @@ internal fun TabsRoute(
                                             Box(
                                                 modifier = Modifier
                                                     .fillMaxSize()
-                                                    .clip(RoundedCornerShape(16.dp))
+                                                    .clip(QiShapes.Card)
                                                     .background(
                                                         if (isDragging) MaterialTheme.colorScheme.errorContainer
                                                         else MaterialTheme.colorScheme.surfaceContainerHigh,

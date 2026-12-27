@@ -32,4 +32,6 @@
     <string name="sniffer_resize_fill">Stretch</string>
     <string name="sniffer_player_error">Playback failed</string>
     <string name="sniffer_retry">Retry</string>
+    <string name="sniffer_empty_desc">Play a video or browse a page and sniffed media will show up here.</string>
+    <string name="sniffer_more_options">More options</string>
 </resources>

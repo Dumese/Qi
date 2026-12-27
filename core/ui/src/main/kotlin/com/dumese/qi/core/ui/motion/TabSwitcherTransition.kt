@@ -17,13 +17,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 
 /**
  * Coordinates Chrome-style shared-element shrink/expand transitions between
  * the browser viewport and the corresponding tab card in the 2-column grid.
  */
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
 
 @Stable
 class TabSwitcherTransitionController {
@@ -119,15 +119,15 @@ fun estimateTabCardRect(
     statusBarHeightPx: Float,
     density: Density,
 ): Rect = with(density) {
-    val outerPad = 12.dp.toPx()
+    val outerPad = 16.dp.toPx()
     val gap = 12.dp.toPx()
-    val minCardWidth = 160.dp.toPx()
+    val minCardWidth = 152.dp.toPx()
     val topBarHeight = 56.dp.toPx()
     val topGridPad = 8.dp.toPx()
     val availableWidth = (screenWidthPx - outerPad * 2f).coerceAtLeast(1f)
     val columnCount = ((availableWidth + gap) / (minCardWidth + gap)).toInt().coerceAtLeast(1)
     val cardWidth = ((availableWidth - gap * (columnCount - 1)) / columnCount).coerceAtLeast(1f)
-    val cardHeight = cardWidth / 0.75f
+    val cardHeight = cardWidth / 0.78f
     val safeIndex = indexInSection.coerceAtLeast(0)
     val col = safeIndex % columnCount
     val row = safeIndex / columnCount

@@ -75,7 +75,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import com.dumese.qi.core.designsystem.theme.QiWebBarDarkFallback
+import com.dumese.qi.core.designsystem.theme.isQiDarkAppearance
+import com.dumese.qi.core.designsystem.theme.qiBrowserBarDefault
 import com.dumese.qi.core.ui.motion.LocalTabSwitcherTransition
 import com.dumese.qi.core.ui.motion.TabTransitionSpec
 import com.dumese.qi.core.ui.motion.captureViewportSnapshotAsync
@@ -109,6 +110,7 @@ private data class RuntimePermissionRequest(
 
 @Composable
 internal fun BrowserRoute(
+    isSystemBarsActive: Boolean = true,
     onOpenTabs: () -> Unit,
     onOpenBookmarks: () -> Unit,
     onOpenHistory: () -> Unit,
@@ -401,12 +403,14 @@ internal fun BrowserRoute(
         }
     }
 
-    QiTheme(incognito = uiState.tab.isIncognito) {
+    // 浏览器页的系统栏图标明暗由 BrowserScreen 根据工具栏背景与编辑态统一接管
+    QiTheme(incognito = uiState.tab.isIncognito, syncSystemBars = false) {
         BrowserScreen(
             uiState = uiState,
             webView = webView,
             clipboardUrl = clipboardUrl,
             snackbarHostState = snackbarHostState,
+            isSystemBarsActive = isSystemBarsActive,
             onOpenAddressBar = viewModel::openAddressBar,
             onCloseAddressBar = viewModel::closeAddressBar,
             onQueryChanged = viewModel::updateSuggestions,
@@ -786,6 +790,7 @@ internal fun BrowserScreen(
     webView: android.webkit.WebView?,
     clipboardUrl: String?,
     snackbarHostState: SnackbarHostState,
+    isSystemBarsActive: Boolean = true,
     onOpenAddressBar: () -> Unit,
     onCloseAddressBar: () -> Unit,
     onQueryChanged: (String) -> Unit,
@@ -887,31 +892,44 @@ internal fun BrowserScreen(
         }
     }
 
-    val isDarkChrome = uiState.tab.isIncognito ||
-        com.dumese.qi.core.designsystem.theme.LocalQiThemeConfig.current.darkTheme == true
     val isWebContentVisible = !uiState.tab.isNewTab &&
         !uiState.tab.isCrashed &&
         uiState.tab.sslErrorUrl == null &&
         uiState.tab.loadErrorUrl == null
-    val pageThemeColor = uiState.tab.themeColorArgb
+    val darkAppearance = isQiDarkAppearance()
+    val pageThemeColor = uiState.tab.themeColorArgb?.let(::Color)
+    // 深色与无痕外观下忽略浅色网页主题色，避免出现白底强光条与前景反色
+    val allowPageThemeColor = pageThemeColor != null &&
+        (!darkAppearance || pageThemeColor.luminance() <= 0.5f)
     val targetBarColor = when {
-        !isWebContentVisible -> MaterialTheme.colorScheme.surface
-        pageThemeColor != null -> Color(pageThemeColor)
-        isDarkChrome -> QiWebBarDarkFallback
-        else -> Color.White
+        !isWebContentVisible -> MaterialTheme.qiBrowserBarDefault
+        allowPageThemeColor -> pageThemeColor
+        else -> MaterialTheme.qiBrowserBarDefault
     }
     val statusBarColor by animateColorAsState(
         targetValue = targetBarColor,
         animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
         label = "browser_bar_color",
     )
-    val statusBarLightIcons = targetBarColor.luminance() > 0.5f
+    val isLightToolbar = targetBarColor.luminance() > 0.5f
+    val bottomToolbar = uiState.bottomToolbar
+    val statusBarLightIcons = if (uiState.isAddressBarEditing) {
+        !darkAppearance
+    } else {
+        isLightToolbar
+    }
+    val navBarLightIcons = if (bottomToolbar && !uiState.isAddressBarEditing) {
+        isLightToolbar
+    } else {
+        !darkAppearance
+    }
     val statusBarView = LocalView.current
-    if (!statusBarView.isInEditMode) {
+    if (!statusBarView.isInEditMode && isSystemBarsActive) {
         SideEffect {
             val window = (statusBarView.context as? Activity)?.window ?: return@SideEffect
-            WindowCompat.getInsetsController(window, statusBarView).isAppearanceLightStatusBars =
-                statusBarLightIcons
+            val controller = WindowCompat.getInsetsController(window, statusBarView)
+            controller.isAppearanceLightStatusBars = statusBarLightIcons
+            controller.isAppearanceLightNavigationBars = navBarLightIcons
         }
     }
 
@@ -919,7 +937,6 @@ internal fun BrowserScreen(
     val pullTriggerPx = with(density) { 80.dp.toPx() }
     var pullDistancePx by remember { mutableFloatStateOf(0f) }
 
-    val bottomToolbar = uiState.bottomToolbar
     val snackbarBottomPad = when {
         uiState.isAddressBarEditing -> 12.dp
         bottomToolbar -> 64.dp
@@ -1140,7 +1157,7 @@ internal fun BrowserScreen(
                         bottomToolbar = bottomToolbar,
                         proxyStatus = uiState.proxyStatus,
                         toolbarColor = statusBarColor,
-                        isLightToolbar = statusBarLightIcons,
+                        isLightToolbar = isLightToolbar,
                         isMenuVisible = uiState.isMenuVisible,
                         onHomeClick = onHomeClick,
                         onGetBackHistory = onGetBackHistory,

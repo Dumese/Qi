@@ -52,4 +52,5 @@
     <string name="downloads_eta_hm">残り %1$d時間 %2$d分</string>
     <string name="downloads_eta_ms">残り %1$d分 %2$d秒</string>
     <string name="downloads_eta_s">残り %1$d秒</string>
+    <string name="downloads_open_file">ファイルを開く</string>
 </resources>

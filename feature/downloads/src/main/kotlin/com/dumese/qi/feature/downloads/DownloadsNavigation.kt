@@ -20,11 +20,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
@@ -37,7 +35,7 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,10 +43,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,12 +52,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -80,10 +71,16 @@ import com.dumese.qi.core.model.NewDownloadRequest
 import com.dumese.qi.core.model.ProxyMode
 import com.dumese.qi.core.model.ProxyRuntimeState
 import com.dumese.qi.core.proxy.ProxyController
+import com.dumese.qi.core.designsystem.theme.qiListBackdrop
+import com.dumese.qi.core.designsystem.theme.tabularNumbers
 import com.dumese.qi.core.ui.component.ChromePopupMenu
 import com.dumese.qi.core.ui.component.ChromePopupMenuItem
 import com.dumese.qi.core.ui.component.QiEmptyState
+import com.dumese.qi.core.ui.component.QiSearchTopBar
+import com.dumese.qi.core.ui.component.QiSegmentedButtonRow
+import com.dumese.qi.core.ui.component.QiTopAppBar
 import com.dumese.qi.core.ui.component.chromeCardPosition
+import com.dumese.qi.core.ui.component.qiMaxContentWidth
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -321,20 +318,22 @@ internal fun DownloadsRoute(
         }
     }
 
-    val pageBackground = MaterialTheme.colorScheme.surfaceContainer
+    val pageBackground = MaterialTheme.qiListBackdrop
     Scaffold(
         containerColor = pageBackground,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = pageBackground,
-                    scrolledContainerColor = pageBackground,
-                ),
+            QiTopAppBar(
+                containerColor = if (inSelectionMode) {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                } else {
+                    pageBackground
+                },
                 title = {
                     if (inSelectionMode) {
                         Text(
                             text = stringResource(R.string.downloads_selected_count, selectedCompletedIds.size),
+                            style = MaterialTheme.typography.titleLarge,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -345,25 +344,22 @@ internal fun DownloadsRoute(
                             label = "downloads_search_title",
                         ) { searching ->
                             if (searching) {
-                                TextField(
+                                QiSearchTopBar(
                                     value = uiState.searchQuery,
                                     onValueChange = viewModel::updateSearchQuery,
-                                    placeholder = { Text(stringResource(R.string.downloads_search_hint)) },
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                    keyboardActions = KeyboardActions(onSearch = { keyboardController?.hide() }),
-                                    colors = TextFieldDefaults.colors(
-                                        focusedContainerColor = Color.Transparent,
-                                        unfocusedContainerColor = Color.Transparent,
-                                        focusedIndicatorColor = Color.Transparent,
-                                        unfocusedIndicatorColor = Color.Transparent,
-                                    ),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .focusRequester(searchFocusRequester),
+                                    placeholder = stringResource(R.string.downloads_search_hint),
+                                    clearContentDescription = stringResource(R.string.downloads_close_search),
+                                    onSearch = { keyboardController?.hide() },
+                                    onClose = viewModel::closeSearch,
+                                    focusRequester = searchFocusRequester,
                                 )
                             } else {
-                                Text(stringResource(R.string.downloads_title))
+                                Text(
+                                    text = stringResource(R.string.downloads_title),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                         }
                     }
@@ -405,22 +401,7 @@ internal fun DownloadsRoute(
                                 )
                             }
                         }
-                        uiState.isSearching -> {
-                            IconButton(
-                                onClick = {
-                                    if (uiState.searchQuery.isNotEmpty()) {
-                                        viewModel.updateSearchQuery("")
-                                    } else {
-                                        viewModel.closeSearch()
-                                    }
-                                },
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = stringResource(R.string.downloads_close_search),
-                                )
-                            }
-                        }
+                        uiState.isSearching -> Unit
                         else -> {
                             IconButton(onClick = viewModel::startSearch) {
                                 Icon(
@@ -428,10 +409,11 @@ internal fun DownloadsRoute(
                                     contentDescription = stringResource(R.string.downloads_search),
                                 )
                             }
-                            IconButton(onClick = { showAddDialog = true }) {
+                            FilledTonalIconButton(onClick = { showAddDialog = true }) {
                                 Icon(
                                     imageVector = Icons.Rounded.Add,
                                     contentDescription = stringResource(R.string.downloads_add),
+                                    modifier = Modifier.size(20.dp),
                                 )
                             }
                             Box {
@@ -473,53 +455,34 @@ internal fun DownloadsRoute(
     ) { innerPadding ->
         Column(
             modifier = Modifier
+                .qiMaxContentWidth()
                 .fillMaxSize()
-                .padding(innerPadding)
+                .padding(top = innerPadding.calculateTopPadding())
                 .imePadding(),
         ) {
-            LazyRow(
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                item {
-                    FilterChip(
-                        selected = uiState.selectedTab == DownloadsTab.Active,
-                        onClick = { viewModel.setTab(DownloadsTab.Active) },
-                        label = { Text(stringResource(R.string.downloads_tab_active, uiState.activeCount)) },
-                    )
-                }
-                item {
-                    FilterChip(
-                        selected = uiState.selectedTab == DownloadsTab.Completed,
-                        onClick = { viewModel.setTab(DownloadsTab.Completed) },
-                        label = {
-                            Text(
-                                if (uiState.completedCount > 0) {
-                                    stringResource(R.string.downloads_tab_completed_count, uiState.completedCount)
-                                } else {
-                                    stringResource(R.string.downloads_tab_completed)
-                                },
-                            )
-                        },
-                    )
-                }
-                item {
-                    FilterChip(
-                        selected = uiState.selectedTab == DownloadsTab.Cancelled,
-                        onClick = { viewModel.setTab(DownloadsTab.Cancelled) },
-                        label = {
-                            Text(
-                                if (uiState.cancelledCount > 0) {
-                                    stringResource(R.string.downloads_tab_cancelled_count, uiState.cancelledCount)
-                                } else {
-                                    stringResource(R.string.downloads_tab_cancelled)
-                                },
-                            )
-                        },
-                    )
-                }
-            }
+            QiSegmentedButtonRow(
+                options = DownloadsTab.entries,
+                selectedOption = uiState.selectedTab,
+                onSelect = viewModel::setTab,
+                showSelectedIcon = false,
+                tabularLabel = true,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                label = { tab ->
+                    when (tab) {
+                        DownloadsTab.Active -> stringResource(R.string.downloads_tab_active, uiState.activeCount)
+                        DownloadsTab.Completed -> if (uiState.completedCount > 0) {
+                            stringResource(R.string.downloads_tab_completed_count, uiState.completedCount)
+                        } else {
+                            stringResource(R.string.downloads_tab_completed)
+                        }
+                        DownloadsTab.Cancelled -> if (uiState.cancelledCount > 0) {
+                            stringResource(R.string.downloads_tab_cancelled_count, uiState.cancelledCount)
+                        } else {
+                            stringResource(R.string.downloads_tab_cancelled)
+                        }
+                    }
+                },
+            )
 
             // 仅绑定 Tab 状态，避免下载进度每秒更新触发 AnimatedContent 过渡状态重建
             AnimatedContent(
@@ -541,11 +504,17 @@ internal fun DownloadsRoute(
                             }
                         },
                         icon = if (uiState.isSearching) Icons.Rounded.Search else Icons.Rounded.Download,
+                        modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding()),
                     )
                 } else {
                     LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp),
+                        modifier = Modifier
+                            .qiMaxContentWidth()
+                            .fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            top = 8.dp,
+                            bottom = innerPadding.calculateBottomPadding() + 28.dp,
+                        ),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         itemsIndexed(items = itemsSnapshot, key = { _, task -> task.id }) { idx, task ->

@@ -98,4 +98,11 @@ class UrlResolverTest {
         assertEquals("例子.中国", UrlResolver.extractHost("https://例子.中国/路径"))
         assertEquals("example.museum", UrlResolver.extractHost("https://www.example.museum"))
     }
+
+    @Test
+    fun `displayUrl strips http scheme and trailing slash`() {
+        assertEquals("example.com", UrlResolver.displayUrl("https://example.com/"))
+        assertEquals("example.com/docs/guide", UrlResolver.displayUrl("HTTP://example.com/docs/guide/"))
+        assertEquals("", UrlResolver.displayUrl("   "))
+    }
 }

@@ -11,6 +11,34 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.Cookie
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.FilterAlt
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.SettingsBackupRestore
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.TextFields
+import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.VerticalAlignBottom
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.VpnKey
+import androidx.compose.material.icons.rounded.WifiLock
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -20,8 +48,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,6 +89,9 @@ import com.dumese.qi.core.model.ThemeMode
 import com.dumese.qi.core.model.UserSettings
 import com.dumese.qi.core.model.WebDarkMode
 import com.dumese.qi.core.ui.component.ChromeCardPosition
+import com.dumese.qi.core.ui.component.QiTopAppBar
+import com.dumese.qi.core.ui.component.qiMaxContentWidth
+import com.dumese.qi.core.designsystem.theme.qiListBackdrop
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import com.dumese.qi.core.common.dispatcher.IoDispatcher
@@ -395,16 +424,12 @@ internal fun SettingsRoute(
         }
     }
 
-    val pageBackground = MaterialTheme.colorScheme.surfaceContainer
+    val pageBackground = MaterialTheme.qiListBackdrop
     Scaffold(
         containerColor = pageBackground,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = pageBackground,
-                    scrolledContainerColor = pageBackground,
-                ),
+            QiTopAppBar(
                 title = { Text(stringResource(R.string.settings_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -419,9 +444,10 @@ internal fun SettingsRoute(
     ) { innerPadding ->
         LazyColumn(
             modifier = Modifier
+                .qiMaxContentWidth()
                 .fillMaxSize()
-                .padding(innerPadding),
-            contentPadding = PaddingValues(bottom = 28.dp),
+                .padding(top = innerPadding.calculateTopPadding()),
+            contentPadding = PaddingValues(bottom = innerPadding.calculateBottomPadding() + 28.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             item { SectionHeader(stringResource(R.string.settings_group_general), isFirst = true) }
@@ -433,7 +459,7 @@ internal fun SettingsRoute(
                     title = stringResource(R.string.settings_search_engine),
                     subtitle = active.name,
                     onClick = { showEngineDialog = true },
-                    trailing = { ChevronIcon() },
+                    icon = Icons.Rounded.Search,
                 )
             }
             item {
@@ -442,6 +468,7 @@ internal fun SettingsRoute(
                     title = stringResource(R.string.settings_restore_tabs),
                     checked = settings.restoreTabsOnLaunch,
                     onCheckedChange = { v -> viewModel.updateSettings { it.copy(restoreTabsOnLaunch = v) } },
+                    icon = Icons.Rounded.Restore,
                 )
             }
             item {
@@ -450,6 +477,7 @@ internal fun SettingsRoute(
                     title = stringResource(R.string.settings_language),
                     subtitle = currentLanguageLabel(),
                     onClick = { showLanguageDialog = true },
+                    icon = Icons.Rounded.Language,
                 )
             }
 
@@ -460,6 +488,7 @@ internal fun SettingsRoute(
                     title = stringResource(R.string.settings_theme_mode),
                     subtitle = themeModeLabel(settings.themeMode),
                     onClick = { showThemeDialog = true },
+                    icon = Icons.Rounded.Palette,
                 )
             }
             item {
@@ -468,6 +497,7 @@ internal fun SettingsRoute(
                     title = stringResource(R.string.settings_dynamic_color),
                     checked = settings.dynamicColor,
                     onCheckedChange = { v -> viewModel.updateSettings { it.copy(dynamicColor = v) } },
+                    icon = Icons.Rounded.AutoAwesome,
                 )
             }
             item {
@@ -476,6 +506,7 @@ internal fun SettingsRoute(
                     title = stringResource(R.string.settings_web_dark),
                     subtitle = webDarkModeLabel(settings.webDarkMode),
                     onClick = { showWebDarkDialog = true },
+                    icon = Icons.Rounded.DarkMode,
                 )
             }
             item {
@@ -484,6 +515,7 @@ internal fun SettingsRoute(
                     title = stringResource(R.string.settings_text_zoom),
                     subtitle = stringResource(R.string.settings_text_zoom_value, settings.textZoom),
                     onClick = { showTextZoomDialog = true },
+                    icon = Icons.Rounded.TextFields,
                 )
             }
             item {
@@ -492,6 +524,7 @@ internal fun SettingsRoute(
                     title = stringResource(R.string.settings_toolbar_autohide),
                     checked = settings.toolbarAutoHide,
                     onCheckedChange = { v -> viewModel.updateSettings { it.copy(toolbarAutoHide = v) } },
+                    icon = Icons.Rounded.Visibility,
                 )
             }
             item {
@@ -501,6 +534,7 @@ internal fun SettingsRoute(
                     subtitle = stringResource(R.string.settings_bottom_toolbar_desc),
                     checked = settings.bottomToolbar,
                     onCheckedChange = { v -> viewModel.updateSettings { it.copy(bottomToolbar = v) } },
+                    icon = Icons.Rounded.VerticalAlignBottom,
                 )
             }
 
@@ -512,6 +546,7 @@ internal fun SettingsRoute(
                     subtitle = stringResource(R.string.settings_adblock_rules, ruleCount),
                     checked = settings.adBlockEnabled,
                     onCheckedChange = { v -> viewModel.updateSettings { it.copy(adBlockEnabled = v) } },
+                    icon = Icons.Rounded.Shield,
                 )
             }
             item {
@@ -520,6 +555,7 @@ internal fun SettingsRoute(
                     title = stringResource(R.string.settings_tracking_protection),
                     checked = settings.trackingProtection,
                     onCheckedChange = { v -> viewModel.updateSettings { it.copy(trackingProtection = v) } },
+                    icon = Icons.Rounded.Security,
                 )
             }
             item {
@@ -528,6 +564,7 @@ internal fun SettingsRoute(
                     title = stringResource(R.string.settings_block_third_party_cookies),
                     checked = settings.blockThirdPartyCookies,
                     onCheckedChange = { v -> viewModel.updateSettings { it.copy(blockThirdPartyCookies = v) } },
+                    icon = Icons.Rounded.Cookie,
                 )
             }
             item {
@@ -536,6 +573,7 @@ internal fun SettingsRoute(
                     title = stringResource(R.string.settings_safe_browsing),
                     checked = settings.safeBrowsing,
                     onCheckedChange = { v -> viewModel.updateSettings { it.copy(safeBrowsing = v) } },
+                    icon = Icons.Rounded.VerifiedUser,
                 )
             }
             item {
@@ -544,6 +582,7 @@ internal fun SettingsRoute(
                     title = stringResource(R.string.settings_webrtc_protection),
                     checked = settings.webRtcLeakProtection,
                     onCheckedChange = { v -> viewModel.updateSettings { it.copy(webRtcLeakProtection = v) } },
+                    icon = Icons.Rounded.WifiLock,
                 )
             }
             item {
@@ -552,6 +591,7 @@ internal fun SettingsRoute(
                     title = stringResource(R.string.settings_incognito_secure),
                     checked = settings.incognitoSecureFlag,
                     onCheckedChange = { v -> viewModel.updateSettings { it.copy(incognitoSecureFlag = v) } },
+                    icon = Icons.Rounded.VisibilityOff,
                 )
             }
             item {
@@ -559,6 +599,7 @@ internal fun SettingsRoute(
                     position = ChromeCardPosition.Middle,
                     title = stringResource(R.string.settings_filter_lists),
                     onClick = onOpenFilterLists,
+                    icon = Icons.Rounded.FilterAlt,
                     trailing = { ChevronIcon() },
                 )
             }
@@ -567,6 +608,7 @@ internal fun SettingsRoute(
                     position = ChromeCardPosition.Middle,
                     title = stringResource(R.string.settings_site_settings),
                     onClick = onOpenSiteSettings,
+                    icon = Icons.Rounded.Public,
                     trailing = { ChevronIcon() },
                 )
             }
@@ -581,6 +623,7 @@ internal fun SettingsRoute(
                     title = stringResource(R.string.settings_clear_on_exit),
                     subtitle = clearSummary,
                     onClick = { showClearOnExitDialog = true },
+                    icon = Icons.Rounded.CleaningServices,
                 )
             }
             item {
@@ -588,6 +631,7 @@ internal fun SettingsRoute(
                     position = ChromeCardPosition.Last,
                     title = stringResource(R.string.settings_clear_data),
                     onClick = { showClearDialog = true },
+                    icon = Icons.Rounded.DeleteSweep,
                 )
             }
 
@@ -598,6 +642,7 @@ internal fun SettingsRoute(
                     titleProvider = { v -> stringResource(R.string.settings_download_threads, v) },
                     value = settings.downloadThreads,
                     valueRange = 1..16,
+                    icon = Icons.Rounded.Speed,
                     onValueCommit = { v ->
                         viewModel.updateSettings { it.copy(downloadThreads = v.coerceIn(1, 16)) }
                     },
@@ -609,6 +654,7 @@ internal fun SettingsRoute(
                     titleProvider = { v -> stringResource(R.string.settings_max_concurrent_downloads, v) },
                     value = settings.maxConcurrentDownloads,
                     valueRange = 1..8,
+                    icon = Icons.Rounded.CloudDownload,
                     onValueCommit = { v ->
                         viewModel.updateSettings { it.copy(maxConcurrentDownloads = v.coerceIn(1, 8)) }
                     },
@@ -620,6 +666,8 @@ internal fun SettingsRoute(
                     title = stringResource(R.string.settings_download_location_title),
                     subtitle = stringResource(R.string.settings_download_location_desc),
                     onClick = null,
+                    icon = Icons.Rounded.FolderOpen,
+                    muted = true,
                 )
             }
 
@@ -629,6 +677,7 @@ internal fun SettingsRoute(
                     position = ChromeCardPosition.First,
                     title = stringResource(R.string.settings_proxy),
                     onClick = onOpenProxy,
+                    icon = Icons.Rounded.VpnKey,
                     trailing = { ChevronIcon() },
                 )
             }
@@ -637,6 +686,7 @@ internal fun SettingsRoute(
                     position = ChromeCardPosition.Last,
                     title = stringResource(R.string.settings_location),
                     onClick = onOpenLocation,
+                    icon = Icons.Rounded.LocationOn,
                     trailing = { ChevronIcon() },
                 )
             }
@@ -647,6 +697,7 @@ internal fun SettingsRoute(
                     position = ChromeCardPosition.First,
                     title = stringResource(R.string.settings_export_bookmarks),
                     onClick = { exportBookmarksLauncher.launch("qi_bookmarks.html") },
+                    icon = Icons.Rounded.UploadFile,
                 )
             }
             item {
@@ -654,6 +705,7 @@ internal fun SettingsRoute(
                     position = ChromeCardPosition.Middle,
                     title = stringResource(R.string.settings_import_bookmarks),
                     onClick = { importBookmarksLauncher.launch(arrayOf("text/html", "*/*")) },
+                    icon = Icons.Rounded.FileDownload,
                 )
             }
             item {
@@ -669,6 +721,7 @@ internal fun SettingsRoute(
                             }
                         }
                     },
+                    icon = Icons.Rounded.SettingsBackupRestore,
                 )
             }
             item {
@@ -676,6 +729,7 @@ internal fun SettingsRoute(
                     position = ChromeCardPosition.Last,
                     title = stringResource(R.string.settings_import_backup),
                     onClick = { importJsonLauncher.launch(arrayOf("application/json", "*/*")) },
+                    icon = Icons.Rounded.Restore,
                 )
             }
 
@@ -686,6 +740,7 @@ internal fun SettingsRoute(
                     title = stringResource(R.string.settings_about_title),
                     subtitle = stringResource(R.string.settings_about_subtitle, appVersion),
                     onClick = { showAboutDialog = true },
+                    icon = Icons.Rounded.Info,
                 )
             }
         }

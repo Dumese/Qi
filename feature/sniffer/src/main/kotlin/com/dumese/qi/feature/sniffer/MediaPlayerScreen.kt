@@ -18,13 +18,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -35,8 +35,8 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -90,12 +90,15 @@ import androidx.media3.ui.PlayerView
 import com.dumese.qi.core.browser.TabManager
 import com.dumese.qi.core.data.repository.UserSettingsRepository
 import com.dumese.qi.core.designsystem.theme.QiTheme
+import com.dumese.qi.core.designsystem.theme.QiShapes
+import com.dumese.qi.core.designsystem.theme.tabularNumbers
 import com.dumese.qi.core.download.DownloadFileNameResolver
 import com.dumese.qi.core.download.DownloadManager
 import com.dumese.qi.core.model.NewDownloadRequest
 import com.dumese.qi.core.sniffer.ResourceClassifier
 import com.dumese.qi.core.ui.component.ChromePopupMenu
 import com.dumese.qi.core.ui.component.ChromePopupMenuItem
+import com.dumese.qi.core.ui.component.QiModalBottomSheet
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -357,7 +360,7 @@ internal fun MediaPlayerRoute(
                     else -> stringResource(R.string.sniffer_resize_fit)
                 }
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = QiShapes.Tile,
                     color = Color.Black.copy(alpha = 0.7f),
                 ) {
                     Text(
@@ -497,6 +500,7 @@ internal fun MediaPlayerRoute(
     }
 }
 
+@kotlin.OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PlayerDownloadDialog(
     key: PlayerNavKey,
@@ -508,40 +512,59 @@ private fun PlayerDownloadDialog(
         mutableStateOf(key.title.ifBlank { ResourceClassifier.extractDisplayName(key.url) })
     }
     var threadCount by remember(defaultThreads) { mutableIntStateOf(defaultThreads) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.sniffer_download)) },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+    QiModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .imePadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.sniffer_download),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            OutlinedTextField(
+                value = fileName,
+                onValueChange = { fileName = it },
+                label = { Text(stringResource(R.string.sniffer_filename_label)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text(
+                text = stringResource(R.string.sniffer_download_threads, threadCount),
+                style = MaterialTheme.typography.bodyMedium.tabularNumbers(),
+            )
+            Slider(
+                value = threadCount.toFloat(),
+                onValueChange = { threadCount = it.roundToInt().coerceIn(1, 16) },
+                valueRange = 1f..16f,
+                steps = 14,
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                OutlinedTextField(
-                    value = fileName,
-                    onValueChange = { fileName = it },
-                    label = { Text(stringResource(R.string.sniffer_filename_label)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Text(stringResource(R.string.sniffer_download_threads, threadCount))
-                Slider(
-                    value = threadCount.toFloat(),
-                    onValueChange = { threadCount = it.roundToInt().coerceIn(1, 16) },
-                    valueRange = 1f..16f,
-                    steps = 14,
-                )
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(stringResource(R.string.sniffer_cancel))
+                }
+                Button(
+                    enabled = fileName.isNotBlank(),
+                    onClick = { onConfirm(fileName, threadCount) },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(stringResource(R.string.sniffer_download))
+                }
             }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = fileName.isNotBlank(),
-                onClick = { onConfirm(fileName, threadCount) },
-            ) { Text(stringResource(R.string.sniffer_download)) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.sniffer_cancel))
-            }
-        },
-    )
+        }
+    }
 }

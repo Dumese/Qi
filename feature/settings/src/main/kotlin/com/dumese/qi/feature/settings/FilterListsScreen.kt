@@ -1,5 +1,6 @@
 package com.dumese.qi.feature.settings
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,7 +10,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -20,10 +22,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -31,12 +36,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,12 +55,24 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.dumese.qi.core.adblock.AdBlockEngine
+import com.dumese.qi.core.common.url.UrlResolver
 import com.dumese.qi.core.data.adblock.FilterListFileStore
 import com.dumese.qi.core.data.adblock.FilterUpdateResult
 import com.dumese.qi.core.data.repository.FilterListRepository
 import com.dumese.qi.core.model.FilterList
+import com.dumese.qi.core.ui.component.ChromePopupMenu
+import com.dumese.qi.core.ui.component.ChromePopupMenuItem
+import com.dumese.qi.core.ui.component.QiAlertDialog
+import com.dumese.qi.core.ui.component.QiEmptyState
+import com.dumese.qi.core.ui.component.QiListItemCard
+import com.dumese.qi.core.ui.component.QiModalBottomSheet
+import com.dumese.qi.core.ui.component.QiTopAppBar
+import com.dumese.qi.core.designsystem.theme.QiShapes
+import com.dumese.qi.core.designsystem.theme.qiListBackdrop
+import com.dumese.qi.core.designsystem.theme.qiPillContainer
+import com.dumese.qi.core.designsystem.theme.tabularNumbers
 import com.dumese.qi.core.ui.component.chromeCardPosition
-import com.dumese.qi.core.ui.component.chromeCardShape
+import com.dumese.qi.core.ui.component.qiMaxContentWidth
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -160,30 +174,31 @@ internal fun FilterListsRoute(
         }
     }
 
-    val pageBackground = MaterialTheme.colorScheme.surfaceContainer
+    val pageBackground = MaterialTheme.qiListBackdrop
     Scaffold(
         containerColor = pageBackground,
         snackbarHost = { SnackbarHost(snackbarHostState) },
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = { showAdd = true },
+                shape = QiShapes.Card,
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = stringResource(R.string.settings_filter_add),
+                )
+            }
+        },
         topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = pageBackground,
-                    scrolledContainerColor = pageBackground,
-                ),
+            QiTopAppBar(
                 title = { Text(stringResource(R.string.settings_filter_lists)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
-                            Icons.AutoMirrored.Rounded.ArrowBack,
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = stringResource(R.string.settings_back),
-                        )
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { showAdd = true }) {
-                        Icon(
-                            Icons.Rounded.Add,
-                            contentDescription = stringResource(R.string.settings_custom_engine_add),
                         )
                     }
                 },
@@ -191,81 +206,108 @@ internal fun FilterListsRoute(
         },
     ) { innerPadding ->
         if (lists.isEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxSize().padding(innerPadding).padding(24.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = stringResource(R.string.settings_filter_lists_empty),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            QiEmptyState(
+                title = stringResource(R.string.settings_filter_lists_empty),
+                icon = Icons.Rounded.Shield,
+                actionLabel = stringResource(R.string.settings_filter_add),
+                onAction = { showAdd = true },
+                modifier = Modifier.padding(innerPadding),
+            )
         } else LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(innerPadding),
-            contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
+            modifier = Modifier
+                .qiMaxContentWidth()
+                .fillMaxSize()
+                .padding(top = innerPadding.calculateTopPadding()),
+            contentPadding = PaddingValues(
+                top = 12.dp,
+                bottom = innerPadding.calculateBottomPadding() + 88.dp,
+            ),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             itemsIndexed(items = lists, key = { _, item -> item.id }) { idx, item ->
-                val shape = chromeCardShape(chromeCardPosition(idx, lists.size))
                 val isRefreshing = item.id in refreshingIds
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    shape = shape,
-                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 58.dp)
-                            .padding(start = 20.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = item.name,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            val meta = buildString {
-                                append(item.url)
-                                if (item.ruleCount > 0) append(" · ${item.ruleCount}")
-                                if (item.lastUpdatedAt > 0L) append(" · ${dateFormat.format(Date(item.lastUpdatedAt))}")
-                            }
-                            Text(
-                                text = meta,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        IconButton(
-                            onClick = { viewModel.refresh(item, ::showResultSnackbar) },
-                            enabled = !isRefreshing,
+                var showMenu by remember(item.id) { mutableStateOf(false) }
+                QiListItemCard(
+                    position = chromeCardPosition(idx, lists.size),
+                    modifier = Modifier.animateItem(),
+                    minHeight = 64.dp,
+                    contentPadding = PaddingValues(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
+                    leading = {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .background(
+                                    color = MaterialTheme.qiPillContainer,
+                                    shape = QiShapes.Tile,
+                                ),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            if (isRefreshing) {
-                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                            } else {
-                                Icon(
-                                    Icons.Rounded.Refresh,
-                                    contentDescription = stringResource(R.string.settings_filter_refresh),
-                                )
-                            }
-                        }
-                        Switch(checked = item.enabled, onCheckedChange = { viewModel.toggle(item) })
-                        IconButton(onClick = { deleteConfirm = item }) {
                             Icon(
-                                Icons.Rounded.Delete,
-                                contentDescription = stringResource(R.string.settings_delete),
+                                imageVector = Icons.Rounded.Shield,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
                             )
                         }
+                    },
+                    trailing = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Switch(checked = item.enabled, onCheckedChange = { viewModel.toggle(item) })
+                            Box {
+                                IconButton(onClick = { showMenu = true }, modifier = Modifier.size(40.dp)) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.MoreVert,
+                                        contentDescription = stringResource(R.string.settings_more_options),
+                                    )
+                                }
+                                ChromePopupMenu(
+                                    expanded = showMenu,
+                                    onDismissRequest = { showMenu = false },
+                                    minWidth = 176.dp,
+                                ) {
+                                    ChromePopupMenuItem(
+                                        text = stringResource(R.string.settings_filter_refresh),
+                                        leadingIcon = Icons.Rounded.Refresh,
+                                        enabled = !isRefreshing,
+                                        onClick = {
+                                            showMenu = false
+                                            viewModel.refresh(item, ::showResultSnackbar)
+                                        },
+                                    )
+                                    ChromePopupMenuItem(
+                                        text = stringResource(R.string.settings_delete),
+                                        leadingIcon = Icons.Rounded.Delete,
+                                        tint = MaterialTheme.colorScheme.error,
+                                        onClick = {
+                                            showMenu = false
+                                            deleteConfirm = item
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    },
+                ) {
+                    Text(
+                        text = item.name,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    val meta = buildString {
+                        append(UrlResolver.displayUrl(item.url))
+                        if (item.ruleCount > 0) append(" · ${item.ruleCount}")
+                        if (item.lastUpdatedAt > 0L) append(" · ${dateFormat.format(Date(item.lastUpdatedAt))}")
                     }
+                    Text(
+                        text = meta,
+                        style = MaterialTheme.typography.bodyMedium.tabularNumbers(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }
@@ -277,49 +319,65 @@ internal fun FilterListsRoute(
         val urlValid = url.trim().let {
             it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true)
         }
-        AlertDialog(
-            onDismissRequest = { showAdd = false },
-            title = { Text(stringResource(R.string.settings_filter_lists)) },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+        QiModalBottomSheet(onDismissRequest = { showAdd = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .imePadding()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 24.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_filter_lists),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text(stringResource(R.string.settings_filter_name)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = url,
+                    onValueChange = { url = it },
+                    label = { Text(stringResource(R.string.settings_filter_url)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = { name = it },
-                        label = { Text(stringResource(R.string.settings_filter_name)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = url,
-                        onValueChange = { url = it },
-                        label = { Text(stringResource(R.string.settings_filter_url)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    TextButton(
+                        onClick = { showAdd = false },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(stringResource(R.string.settings_cancel))
+                    }
+                    Button(
+                        onClick = {
+                            viewModel.add(name, url, ::showResultSnackbar)
+                            showAdd = false
+                        },
+                        enabled = urlValid,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(stringResource(R.string.settings_save))
+                    }
                 }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.add(name, url, ::showResultSnackbar)
-                        showAdd = false
-                    },
-                    enabled = urlValid,
-                ) { Text(stringResource(R.string.settings_save)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAdd = false }) {
-                    Text(stringResource(R.string.settings_cancel))
-                }
-            },
-        )
+            }
+        }
     }
 
     deleteConfirm?.let { target ->
-        AlertDialog(
+        QiAlertDialog(
             onDismissRequest = { deleteConfirm = null },
             title = { Text(stringResource(R.string.settings_filter_delete_title)) },
             text = { Text(stringResource(R.string.settings_filter_delete_message, target.name)) },

@@ -18,32 +18,28 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -55,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -72,9 +69,19 @@ import com.dumese.qi.core.model.ProxySubscription
 import com.dumese.qi.core.proxy.ProxyController
 import com.dumese.qi.core.proxy.ProxyShareLinkParser
 import com.dumese.qi.core.proxy.ProxyStatus
+import com.dumese.qi.core.designsystem.theme.QiShapes
+import com.dumese.qi.core.designsystem.theme.qiCardContainer
+import com.dumese.qi.core.designsystem.theme.qiElevatedOverlay
+import com.dumese.qi.core.designsystem.theme.qiListBackdrop
 import com.dumese.qi.core.ui.component.ChromePopupMenu
 import com.dumese.qi.core.ui.component.ChromePopupMenuItem
 import com.dumese.qi.core.ui.component.QiEmptyState
+import com.dumese.qi.core.ui.component.QiSectionHeader
+import com.dumese.qi.core.ui.component.QiSegmentedButtonRow
+import com.dumese.qi.core.ui.component.QiStatusBadge
+import com.dumese.qi.core.ui.component.QiStatusTone
+import com.dumese.qi.core.ui.component.QiTopAppBar
+import com.dumese.qi.core.ui.component.qiMaxContentWidth
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -98,9 +105,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.text.DateFormat
-import java.util.Date
-import java.util.Locale
 import javax.inject.Inject
 
 @Serializable
@@ -458,7 +462,6 @@ internal fun ProxyRoute(
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    val dateTimeFormat = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, Locale.getDefault()) }
 
     var showAddMenu by remember { mutableStateOf(false) }
     var showSubDialog by remember { mutableStateOf(false) }
@@ -470,20 +473,20 @@ internal fun ProxyRoute(
     val importedFormat = stringResource(R.string.proxy_imported_count)
     val refreshFailedText = stringResource(R.string.proxy_subscription_refresh_failed)
     val refreshFailedReasonFormat = stringResource(R.string.proxy_subscription_refresh_failed_reason)
-    val updateViaProxyLabel = stringResource(R.string.proxy_via_proxy_short)
-    val updateDirectLabel = stringResource(R.string.proxy_via_direct_short)
 
-    val pageBackground = MaterialTheme.colorScheme.surfaceContainer
+    val pageBackground = MaterialTheme.qiListBackdrop
     Scaffold(
         containerColor = pageBackground,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = pageBackground,
-                    scrolledContainerColor = pageBackground,
-                ),
-                title = { Text(stringResource(R.string.proxy_title)) },
+            QiTopAppBar(
+                title = {
+                    Text(
+                        text = stringResource(R.string.proxy_title),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
@@ -494,8 +497,12 @@ internal fun ProxyRoute(
                 },
                 actions = {
                     Box {
-                        IconButton(onClick = { showAddMenu = true }) {
-                            Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.proxy_add))
+                        FilledTonalIconButton(onClick = { showAddMenu = true }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = stringResource(R.string.proxy_add),
+                                modifier = Modifier.size(20.dp),
+                            )
                         }
                         ChromePopupMenu(
                             expanded = showAddMenu,
@@ -535,44 +542,51 @@ internal fun ProxyRoute(
             )
         },
         bottomBar = {
-            Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    OutlinedButton(
-                        onClick = viewModel::testAllNodes,
-                        enabled = !uiState.isTesting && uiState.nodes.isNotEmpty(),
-                        modifier = Modifier.weight(1f),
+            Surface(color = MaterialTheme.qiElevatedOverlay, tonalElevation = 0.dp) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    HorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                    )
+                    Row(
+                        modifier = Modifier
+                            .qiMaxContentWidth()
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        if (uiState.isTesting) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
-                            )
-                        } else {
-                            Icon(Icons.Rounded.Speed, contentDescription = null, modifier = Modifier.size(18.dp))
+                        OutlinedButton(
+                            onClick = viewModel::testAllNodes,
+                            enabled = !uiState.isTesting && uiState.nodes.isNotEmpty(),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            if (uiState.isTesting) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                )
+                            } else {
+                                Icon(Icons.Rounded.Speed, contentDescription = null, modifier = Modifier.size(18.dp))
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(stringResource(R.string.proxy_test_all))
                         }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(stringResource(R.string.proxy_test_all))
-                    }
-                    Button(
-                        onClick = { viewModel.setAutoSelect(!uiState.autoSelect) },
-                        enabled = uiState.nodes.isNotEmpty(),
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text(
-                            stringResource(
-                                if (uiState.autoSelect) {
-                                    R.string.proxy_auto_select_on
-                                } else {
-                                    R.string.proxy_auto_select
-                                },
-                            ),
-                        )
+                        Button(
+                            onClick = { viewModel.setAutoSelect(!uiState.autoSelect) },
+                            enabled = uiState.nodes.isNotEmpty(),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(
+                                stringResource(
+                                    if (uiState.autoSelect) {
+                                        R.string.proxy_auto_select_on
+                                    } else {
+                                        R.string.proxy_auto_select
+                                    },
+                                ),
+                            )
+                        }
                     }
                 }
             }
@@ -588,15 +602,34 @@ internal fun ProxyRoute(
 
         LazyColumn(
             modifier = Modifier
+                .qiMaxContentWidth()
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
+            contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             item(key = "status_card") {
+                val statusTitle = when (uiState.status.runtimeState) {
+                    ProxyRuntimeState.Running -> stringResource(R.string.proxy_status_on)
+                    ProxyRuntimeState.Starting -> stringResource(R.string.proxy_status_starting)
+                    ProxyRuntimeState.Error -> stringResource(R.string.proxy_status_error)
+                    ProxyRuntimeState.Stopped -> stringResource(R.string.proxy_status_off)
+                }
+                val statusBadgeText = when (uiState.status.runtimeState) {
+                    ProxyRuntimeState.Running -> stringResource(R.string.proxy_badge_connected)
+                    ProxyRuntimeState.Starting -> stringResource(R.string.proxy_badge_connecting)
+                    ProxyRuntimeState.Error -> stringResource(R.string.proxy_badge_error)
+                    ProxyRuntimeState.Stopped -> stringResource(R.string.proxy_badge_disconnected)
+                }
+                val statusBadgeTone = when (uiState.status.runtimeState) {
+                    ProxyRuntimeState.Running -> QiStatusTone.Success
+                    ProxyRuntimeState.Starting -> QiStatusTone.Warning
+                    ProxyRuntimeState.Error -> QiStatusTone.Danger
+                    ProxyRuntimeState.Stopped -> QiStatusTone.Neutral
+                }
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    shape = QiShapes.GroupOuter,
+                    color = MaterialTheme.qiCardContainer,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 4.dp),
@@ -607,20 +640,26 @@ internal fun ProxyRoute(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = when (uiState.status.runtimeState) {
-                                        ProxyRuntimeState.Running -> stringResource(R.string.proxy_status_on)
-                                        ProxyRuntimeState.Starting -> stringResource(R.string.proxy_status_starting)
-                                        ProxyRuntimeState.Error -> stringResource(R.string.proxy_status_error)
-                                        ProxyRuntimeState.Stopped -> stringResource(R.string.proxy_status_off)
-                                    },
-                                    style = MaterialTheme.typography.titleMedium,
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = statusTitle,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    QiStatusBadge(text = statusBadgeText, tone = statusBadgeTone)
+                                }
                                 uiState.status.selectedNodeName?.let {
                                     Text(
                                         text = it,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                             }
@@ -639,23 +678,18 @@ internal fun ProxyRoute(
                             )
                         }
                         Spacer(modifier = Modifier.height(10.dp))
-                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                            ProxyMode.entries.forEachIndexed { idx, mode ->
-                                SegmentedButton(
-                                    selected = uiState.status.mode == mode,
-                                    onClick = { viewModel.setMode(mode) },
-                                    shape = SegmentedButtonDefaults.itemShape(index = idx, count = ProxyMode.entries.size),
-                                ) {
-                                    Text(
-                                        when (mode) {
-                                            ProxyMode.Rule -> stringResource(R.string.proxy_mode_rule)
-                                            ProxyMode.Global -> stringResource(R.string.proxy_mode_global)
-                                            ProxyMode.Direct -> stringResource(R.string.proxy_mode_direct)
-                                        },
-                                    )
+                        QiSegmentedButtonRow(
+                            options = ProxyMode.entries,
+                            selectedOption = uiState.status.mode,
+                            onSelect = viewModel::setMode,
+                            label = { mode ->
+                                when (mode) {
+                                    ProxyMode.Rule -> stringResource(R.string.proxy_mode_rule)
+                                    ProxyMode.Global -> stringResource(R.string.proxy_mode_global)
+                                    ProxyMode.Direct -> stringResource(R.string.proxy_mode_direct)
                                 }
-                            }
-                        }
+                            },
+                        )
                         uiState.status.lastError?.let { err ->
                             Text(
                                 text = err,
@@ -706,7 +740,13 @@ internal fun ProxyRoute(
             if (uiState.subscriptions.isEmpty() && uiState.nodes.isEmpty()) {
                 item(key = "empty") {
                     Box(modifier = Modifier.fillParentMaxHeight(0.6f)) {
-                        QiEmptyState(title = stringResource(R.string.proxy_empty_nodes))
+                        QiEmptyState(
+                            title = stringResource(R.string.proxy_empty_nodes),
+                            icon = Icons.Rounded.VpnKey,
+                            description = stringResource(R.string.proxy_empty_nodes_desc),
+                            actionLabel = stringResource(R.string.proxy_add_subscription),
+                            onAction = { showSubDialog = true },
+                        )
                     }
                 }
             } else {
@@ -717,14 +757,11 @@ internal fun ProxyRoute(
                     item(key = "sub_header_${sub.id}") {
                         SubscriptionGroupHeader(
                             title = sub.name,
-                            subtitle = buildString {
-                                append(stringResource(R.string.proxy_sub_interval_short, sub.updateIntervalHours))
-                                append(" · ")
-                                append(if (sub.updateViaProxy) updateViaProxyLabel else updateDirectLabel)
-                                if (sub.lastUpdatedAt > 0L) {
-                                    append(" · ${dateTimeFormat.format(Date(sub.lastUpdatedAt))}")
-                                }
-                            },
+                            subtitle = subscriptionSubtitle(
+                                nodeCount = subNodes.size,
+                                updateViaProxy = sub.updateViaProxy,
+                                lastUpdatedAt = sub.lastUpdatedAt,
+                            ),
                             collapsed = isCollapsed,
                             isRefreshing = isRefreshing,
                             onToggleCollapse = { collapsedGroups[sub.id] = !isCollapsed },
@@ -759,6 +796,7 @@ internal fun ProxyRoute(
                                 onSelect = { viewModel.selectNode(node) },
                                 onTest = { viewModel.testSingleNode(node) },
                                 onDelete = { viewModel.deleteNode(node.id) },
+                                modifier = Modifier.animateItem(),
                             )
                         }
                     }
@@ -767,26 +805,24 @@ internal fun ProxyRoute(
                 if (manualNodes.isNotEmpty()) {
                     val manualCollapsed = collapsedGroups[MANUAL_GROUP_KEY] == true
                     item(key = "manual_header") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { collapsedGroups[MANUAL_GROUP_KEY] = !manualCollapsed }
-                                .padding(start = 28.dp, end = 16.dp, top = 16.dp, bottom = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = stringResource(R.string.proxy_manual_group),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Icon(
-                                imageVector = if (manualCollapsed) Icons.Rounded.ExpandMore else Icons.Rounded.ExpandLess,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
+                        QiSectionHeader(
+                            title = stringResource(R.string.proxy_manual_group),
+                            trailing = {
+                                Icon(
+                                    imageVector = if (manualCollapsed) {
+                                        Icons.Rounded.ExpandMore
+                                    } else {
+                                        Icons.Rounded.ExpandLess
+                                    },
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            },
+                            modifier = Modifier.clickable {
+                                collapsedGroups[MANUAL_GROUP_KEY] = !manualCollapsed
+                            },
+                        )
                     }
                     if (!manualCollapsed) {
                         itemsIndexed(
@@ -801,6 +837,7 @@ internal fun ProxyRoute(
                                 onSelect = { viewModel.selectNode(node) },
                                 onTest = { viewModel.testSingleNode(node) },
                                 onDelete = { viewModel.deleteNode(node.id) },
+                                modifier = Modifier.animateItem(),
                             )
                         }
                     }
@@ -866,3 +903,35 @@ internal fun ProxyRoute(
 }
 
 private const val MANUAL_GROUP_KEY = -1L
+
+/** 订阅分组头副信息：`12 节点 · 走代理 · 2 小时前更新`。 */
+@Composable
+private fun subscriptionSubtitle(
+    nodeCount: Int,
+    updateViaProxy: Boolean,
+    lastUpdatedAt: Long,
+): String = buildString {
+    append(stringResource(R.string.proxy_sub_nodes_short, nodeCount))
+    append(" · ")
+    append(
+        if (updateViaProxy) {
+            stringResource(R.string.proxy_via_proxy_short)
+        } else {
+            stringResource(R.string.proxy_via_direct_short)
+        },
+    )
+    append(" · ")
+    append(relativeUpdatedAt(lastUpdatedAt))
+}
+
+@Composable
+private fun relativeUpdatedAt(timestamp: Long): String {
+    if (timestamp <= 0L) return stringResource(R.string.proxy_updated_never)
+    val elapsedMinutes = ((System.currentTimeMillis() - timestamp) / 60_000L).coerceAtLeast(0L)
+    return when {
+        elapsedMinutes < 1L -> stringResource(R.string.proxy_updated_just_now)
+        elapsedMinutes < 60L -> stringResource(R.string.proxy_updated_minutes, elapsedMinutes)
+        elapsedMinutes < 24L * 60L -> stringResource(R.string.proxy_updated_hours, elapsedMinutes / 60L)
+        else -> stringResource(R.string.proxy_updated_days, elapsedMinutes / (24L * 60L))
+    }
+}

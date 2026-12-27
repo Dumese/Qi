@@ -13,12 +13,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Audiotrack
@@ -28,7 +29,8 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Videocam
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -47,7 +49,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -63,6 +64,10 @@ import com.dumese.qi.core.model.HlsVariant
 import com.dumese.qi.core.model.ResourceType
 import com.dumese.qi.core.model.SniffedResource
 import com.dumese.qi.core.sniffer.ResourceClassifier
+import com.dumese.qi.core.designsystem.theme.tabularNumbers
+import com.dumese.qi.core.ui.component.QiModalBottomSheet
+import com.dumese.qi.core.ui.component.QiSiteAvatar
+import com.dumese.qi.core.ui.component.QiSiteAvatarStyle
 import kotlin.math.roundToInt
 
 internal object SnifferThumbCache {
@@ -84,37 +89,21 @@ internal fun SnifferLeadingMedia(
             value = loadThumbnail()
         }
     }
-    Box(
-        modifier = Modifier
-            .size(44.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-        contentAlignment = Alignment.Center,
-    ) {
-        val bmp = thumb
-        if (resource.type == ResourceType.Image && bmp != null) {
-            Image(
-                bitmap = bmp.asImageBitmap(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            Icon(
-                imageVector = when (resource.type) {
-                    ResourceType.M3U8 -> Icons.Rounded.LiveTv
-                    ResourceType.Video -> Icons.Rounded.Videocam
-                    ResourceType.Audio -> Icons.Rounded.Audiotrack
-                    ResourceType.Image -> Icons.Rounded.Image
-                },
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(22.dp),
-            )
-        }
+    val fallbackIcon = when (resource.type) {
+        ResourceType.M3U8 -> Icons.Rounded.LiveTv
+        ResourceType.Video -> Icons.Rounded.Videocam
+        ResourceType.Audio -> Icons.Rounded.Audiotrack
+        ResourceType.Image -> Icons.Rounded.Image
     }
+    QiSiteAvatar(
+        url = "",
+        style = QiSiteAvatarStyle.Media,
+        thumbnail = thumb,
+        fallbackIcon = fallbackIcon,
+    )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SnifferDownloadDialog(
     resource: SniffedResource,
@@ -128,85 +117,104 @@ internal fun SnifferDownloadDialog(
     var selectedVariant by remember(resource) { mutableStateOf(resource.variants.firstOrNull()) }
     val streamFallbackLabel = stringResource(R.string.sniffer_stream_default)
 
-    AlertDialog(
+    QiModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.sniffer_download)) },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                val summary = buildString {
-                    append(localizedResourceType(resource.type))
-                    if (resource.size > 0L) append(" · ${formatResourceSize(resource.size)}")
-                }
-                Text(
-                    text = summary,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                OutlinedTextField(
-                    value = fileName,
-                    onValueChange = { fileName = it },
-                    label = { Text(stringResource(R.string.sniffer_filename_label)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (resource.variants.isNotEmpty()) {
-                    resource.variants.forEach { variant ->
-                        val label = buildString {
-                            append(variant.resolution.ifBlank { streamFallbackLabel })
-                            if (variant.bandwidth > 0L) append(" (${variant.bandwidth / 1000} kbps)")
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .selectable(
-                                    selected = selectedVariant?.url == variant.url,
-                                    onClick = { selectedVariant = variant },
-                                    role = Role.RadioButton,
-                                ),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .imePadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.sniffer_download),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            val summary = buildString {
+                append(localizedResourceType(resource.type))
+                if (resource.size > 0L) append(" · ${formatResourceSize(resource.size)}")
+            }
+            Text(
+                text = summary,
+                style = MaterialTheme.typography.bodySmall.tabularNumbers(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedTextField(
+                value = fileName,
+                onValueChange = { fileName = it },
+                label = { Text(stringResource(R.string.sniffer_filename_label)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (resource.variants.isNotEmpty()) {
+                resource.variants.forEach { variant ->
+                    val label = buildString {
+                        append(variant.resolution.ifBlank { streamFallbackLabel })
+                        if (variant.bandwidth > 0L) append(" (${variant.bandwidth / 1000} kbps)")
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .selectable(
                                 selected = selectedVariant?.url == variant.url,
-                                onClick = null,
-                            )
-                            Text(label, modifier = Modifier.padding(start = 8.dp))
-                        }
+                                onClick = { selectedVariant = variant },
+                                role = Role.RadioButton,
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = selectedVariant?.url == variant.url,
+                            onClick = null,
+                        )
+                        Text(label, modifier = Modifier.padding(start = 8.dp))
                     }
                 }
-                Text(stringResource(R.string.sniffer_download_threads, threadCount))
-                Slider(
-                    value = threadCount.toFloat(),
-                    onValueChange = { threadCount = it.roundToInt().coerceIn(1, 16) },
-                    valueRange = 1f..16f,
-                    steps = 14,
+            }
+            Text(
+                text = stringResource(R.string.sniffer_download_threads, threadCount),
+                style = MaterialTheme.typography.bodyMedium.tabularNumbers(),
+            )
+            Slider(
+                value = threadCount.toFloat(),
+                onValueChange = { threadCount = it.roundToInt().coerceIn(1, 16) },
+                valueRange = 1f..16f,
+                steps = 14,
+            )
+            if (isProxyActive) {
+                Text(
+                    text = stringResource(R.string.sniffer_via_proxy),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
                 )
-                if (isProxyActive) {
-                    Text(
-                        text = stringResource(R.string.sniffer_via_proxy),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(stringResource(R.string.sniffer_cancel))
+                }
+                Button(
+                    enabled = fileName.isNotBlank(),
+                    onClick = { onConfirm(fileName, threadCount, selectedVariant) },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(stringResource(R.string.sniffer_download))
                 }
             }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = fileName.isNotBlank(),
-                onClick = { onConfirm(fileName, threadCount, selectedVariant) },
-            ) { Text(stringResource(R.string.sniffer_download)) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.sniffer_cancel))
-            }
-        },
-    )
+        }
+    }
 }
 
 @Composable

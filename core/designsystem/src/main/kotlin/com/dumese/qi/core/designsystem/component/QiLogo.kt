@@ -2,7 +2,6 @@ package com.dumese.qi.core.designsystem.component
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -10,7 +9,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -19,6 +17,7 @@ import com.dumese.qi.core.designsystem.theme.QiLogoDotDark
 import com.dumese.qi.core.designsystem.theme.QiLogoDotLight
 import com.dumese.qi.core.designsystem.theme.QiLogoRingDark
 import com.dumese.qi.core.designsystem.theme.QiLogoRingLight
+import com.dumese.qi.core.designsystem.theme.isQiDarkAppearance
 
 /**
  * Qi 品牌 Logo：开口圆环 + 圆点组成 “Q”，圆点同时是 i 的点。
@@ -69,14 +68,10 @@ fun QiLogo(
 /** QiLogo 的默认配色。 */
 object QiLogoDefaults {
     @Composable
-    fun ringColor(): Color = if (isDarkSurface()) QiLogoRingDark else QiLogoRingLight
+    fun ringColor(): Color = if (isQiDarkAppearance()) QiLogoRingDark else QiLogoRingLight
 
     @Composable
-    fun dotColor(): Color = if (isDarkSurface()) QiLogoDotDark else QiLogoDotLight
-
-    // 以实际 surface 亮度判断，兼容应用内强制深浅色与无痕配色
-    @Composable
-    private fun isDarkSurface(): Boolean = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    fun dotColor(): Color = if (isQiDarkAppearance()) QiLogoDotDark else QiLogoDotLight
 }
 
 // 以下常量由 100 单位设计稿平移（-22.5）得到：圆环外缘左上角对齐原点，圆点外缘贴右下角

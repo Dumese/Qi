@@ -38,4 +38,16 @@
     <string name="proxy_subscription_refresh_failed_reason">Subscription update failed (%1$s); existing nodes were kept.</string>
     <string name="proxy_allow_pin_sha256_title">Allow pinSHA256 insecure fallback</string>
     <string name="proxy_allow_pin_sha256_desc">Skips TLS certificate verification for Hysteria2 nodes carrying pinSHA256 (exposes traffic to MITM risk). Off by default.</string>
+    <string name="proxy_badge_connected">Connected</string>
+    <string name="proxy_badge_connecting">Connecting</string>
+    <string name="proxy_badge_error">Error</string>
+    <string name="proxy_badge_disconnected">Off</string>
+    <string name="proxy_empty_nodes_desc">Add a subscription or import share links to get started.</string>
+    <string name="proxy_sub_nodes_short">%1$d nodes</string>
+    <string name="proxy_updated_never">Not updated yet</string>
+    <string name="proxy_updated_just_now">Updated just now</string>
+    <string name="proxy_updated_minutes">Updated %1$d min ago</string>
+    <string name="proxy_updated_hours">Updated %1$d h ago</string>
+    <string name="proxy_updated_days">Updated %1$d d ago</string>
+    <string name="proxy_more_options">More options</string>
 </resources>

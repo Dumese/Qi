@@ -32,4 +32,7 @@
     <string name="location_toggle_layer">地図レイヤーを切り替え</string>
     <string name="location_clear_search">検索をクリア</string>
     <string name="location_search_empty_hint">結果が見つかりません。海外の場所は座標で直接入力できます。</string>
+    <string name="location_empty_desc">座標を保存するか地図で地点を選ぶと、Web ページの位置情報を偽装できます。</string>
+    <string name="location_more_options">その他のオプション</string>
+    <string name="location_map_pick_hint">地図をドラッグして位置を選択</string>
 </resources>

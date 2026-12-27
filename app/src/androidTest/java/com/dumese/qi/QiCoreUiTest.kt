@@ -152,8 +152,10 @@ class QiCoreUiTest {
         waitForText(str(ProxyR.string.proxy_status_on))
         composeRule.onNodeWithText(str(ProxyR.string.proxy_status_error)).assertDoesNotExist()
 
-        composeRule.onNodeWithContentDescription(str(ProxyR.string.proxy_delete), useUnmergedTree = true)
+        composeRule.onNodeWithContentDescription(str(ProxyR.string.proxy_more_options), useUnmergedTree = true)
             .performClick()
+        waitForText(str(ProxyR.string.proxy_delete))
+        composeRule.onNodeWithText(str(ProxyR.string.proxy_delete)).performClick()
         waitForText(str(ProxyR.string.proxy_empty_nodes))
         waitForText(str(ProxyR.string.proxy_status_off))
         composeRule.onNodeWithText(str(ProxyR.string.proxy_status_off)).assertIsDisplayed()
