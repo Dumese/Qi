@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">Qi</string>
+    <string name="shortcut_new_tab">新建标签</string>
+    <string name="shortcut_new_incognito">新建无痕标签</string>
+    <string name="shortcut_search">快速搜索</string>
+    <string name="incognito_notif_channel">无痕会话提醒</string>
+    <string name="incognito_notif_title">关闭所有无痕标签页</string>
+    <plurals name="incognito_notif_text">
+        <item quantity="other">已打开 %1$d 个无痕标签页 · 点按一键关闭并清除数据</item>
+    </plurals>
+    <string name="incognito_lock_title">无痕标签页已锁定</string>
+    <string name="incognito_lock_desc">离开 Qi 后已自动锁定，验证身份后即可继续查看无痕标签。</string>
+    <string name="incognito_lock_unlock">解锁无痕标签页</string>
+    <string name="incognito_lock_switch_normal">查看普通标签页</string>
+    <string name="incognito_lock_prompt_title">解锁 Qi 无痕模式</string>
+    <string name="incognito_lock_prompt_subtitle">请验证指纹、面容或设备锁屏密码</string>
+</resources>

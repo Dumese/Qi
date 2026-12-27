@@ -1,0 +1,35 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="new_tab"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_new_tab"
+        android:shortcutShortLabel="@string/shortcut_new_tab"
+        android:shortcutLongLabel="@string/shortcut_new_tab">
+        <intent
+            android:action="com.dumese.qi.action.NEW_TAB"
+            android:targetPackage="com.dumese.qi"
+            android:targetClass="com.dumese.qi.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="new_incognito_tab"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_incognito"
+        android:shortcutShortLabel="@string/shortcut_new_incognito"
+        android:shortcutLongLabel="@string/shortcut_new_incognito">
+        <intent
+            android:action="com.dumese.qi.action.NEW_INCOGNITO_TAB"
+            android:targetPackage="com.dumese.qi"
+            android:targetClass="com.dumese.qi.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="quick_search"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_search"
+        android:shortcutShortLabel="@string/shortcut_search"
+        android:shortcutLongLabel="@string/shortcut_search">
+        <intent
+            android:action="com.dumese.qi.action.QUICK_SEARCH"
+            android:targetPackage="com.dumese.qi"
+            android:targetClass="com.dumese.qi.MainActivity" />
+    </shortcut>
+</shortcuts>
